@@ -1,0 +1,26 @@
+import { Settings } from '../src/core/types';
+
+export const baseSettings: Settings = {
+  model: 'sonnet',
+  batchModel: 'haiku',
+  fallbackModel: '',
+  effort: '',
+  contextWindowTokens: 200000,
+  safeMode: true,
+  extraArgs: [],
+  conventionalCommits: 'auto',
+  includeBody: 'auto',
+  subjectMaxLength: 72,
+  language: '',
+  customInstructions: '',
+  includeUntracked: true,
+  excludeContentPatterns: ['package-lock.json', '*.min.js'],
+  singlePassMaxChars: 150000,
+  chunkMaxChars: 80000,
+  maxFileDiffChars: 16000,
+  maxTotalDiffChars: 800000,
+  concurrency: 4,
+  contextLines: 3,
+  recentCommitCount: 10,
+  timeoutSeconds: 180,
+};

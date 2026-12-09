@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "outDir": "out-test",
+    "sourceMap": true
+  },
+  "include": ["src/core/**/*.ts", "test/**/*.ts"]
+}

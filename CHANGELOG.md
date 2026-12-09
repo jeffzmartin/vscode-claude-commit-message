@@ -1,0 +1,18 @@
+# Changelog
+
+## Unreleased
+
+- Preferred model picker: **Select Preferred Model** command and a status bar item that shows the model and opens a menu for model, batch model, fallback model, effort and context window.
+- **Generate Commit Message with Model...** writes one message with another model without changing settings.
+- New `fallbackModel` setting, passed to the CLI as `--fallback-model` for the final message.
+- New `contextWindow` setting (`auto`, `200k`, `1m`). `auto` uses the window the CLI reports for the model. `singlePassMaxChars` now defaults to `0`, which derives the single-request budget from the window (150,000 characters for 200K tokens, as before; 600,000 for 1M, capped so a request stays under 200K tokens).
+- If a single request is too large for the model's context window, the changeset is summarized in groups instead of failing.
+- The log shows token counts, the model that answered, and the context window for each run.
+- Settings are read per repository, so folder settings in a multi-root workspace apply.
+- **Check Claude CLI Setup** now tests the preferred model, so a mistyped model name shows up there.
+- Initial commit of a repository: Claude is told there is no history yet, so it writes a message that describes the project instead of listing added files. When recent commit subjects are turned off, the prompt no longer claims the repository has no commits.
+
+## 0.1.0
+
+- First release: generate commit messages from staged changes (or all changes when nothing is staged) using the local Claude Code CLI and your existing sign-in.
+- Large changesets are summarized in parallel groups before the final message is written.
