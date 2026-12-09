@@ -359,8 +359,9 @@ export function makeChunks(files: FileChange[], maxChars: number): FileChange[][
     const dir = topDirs(f.path);
     const full = size + len > maxChars;
     // Stop here if the group is nearer its share without this file than with it.
-    const atShare = size + len / 2 > target;
-    const niceBreak = size > target * 0.9 && dir !== currentDir;
+    // The last planned group takes everything that fits, so no small group trails it.
+    const atShare = groupsLeft > 1 && size + len / 2 > target;
+    const niceBreak = groupsLeft > 1 && size > target * 0.9 && dir !== currentDir;
     if (current.length > 0 && (full || atShare || niceBreak)) {
       chunks.push(current);
       remaining -= size;

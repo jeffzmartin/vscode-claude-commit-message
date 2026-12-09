@@ -112,9 +112,16 @@ test('makeChunks respects the size limit and directory boundaries', () => {
   }
   assert.deepEqual(
     chunks.map((c) => c.map((f) => f.path)),
-    [['a/1', 'a/2'], ['b/1'], ['b/2'], ['c/1']],
+    [['a/1', 'a/2'], ['b/1'], ['b/2', 'c/1']],
   );
   assert.equal(makeChunks([fc('huge', 500)], 100).length, 1);
+});
+
+test('makeChunks makes as few groups as the limit allows, evenly sized', () => {
+  // 10 directories of 10 files, 1000 chars in all: 4 groups of 300 at most.
+  const files = Array.from({ length: 100 }, (_, i) => fc(`d${Math.floor(i / 10)}/src/f${i % 10}`, 10));
+  const sizes = makeChunks(files, 300).map((c) => c.reduce((s, f) => s + f.patch.length, 0));
+  assert.deepEqual(sizes, [250, 250, 250, 250]);
 });
 
 test('mapLimit limits concurrency, keeps order and surfaces the first real error', async () => {

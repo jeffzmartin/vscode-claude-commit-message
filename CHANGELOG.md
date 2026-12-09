@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Large changesets are about twice as fast. Files are summarized in fewer, larger groups of equal size (`chunkMaxChars` now defaults to 150,000), and up to 8 at a time (`concurrency` now defaults to 8), so the default total diff budget is summarized in one round instead of three or four. A summary takes about as long to write whatever its group's size, so fewer groups also means less waiting and fewer requests. On a 95-file, 800,000-character changeset, generation went from 14.8s to 8.0s. Settings you changed yourself are kept.
+
 ## 2026.12.1
 
 - Available on the VS Code Marketplace and on Open VSX (for Cursor, Windsurf and VSCodium), under the MIT license.
