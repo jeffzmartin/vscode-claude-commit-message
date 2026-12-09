@@ -245,7 +245,7 @@ export async function configure(): Promise<void> {
       },
     },
   ];
-  const pick = await vscode.window.showQuickPick(items, { title: 'Claude Git Commit Message', placeHolder: 'Change a setting' });
+  const pick = await vscode.window.showQuickPick(items, { title: 'Claude Commit Writer', placeHolder: 'Change a setting' });
   await pick?.run();
 }
 
@@ -267,7 +267,7 @@ export function createStatusBar(context: vscode.ExtensionContext): void {
   extensionId = context.extension.id;
   store = context.globalState;
   const item = vscode.window.createStatusBarItem(`${SECTION}.status`, vscode.StatusBarAlignment.Right, 100);
-  item.name = 'Claude Git Commit Message';
+  item.name = 'Claude Commit Writer';
   item.command = `${SECTION}.configure`;
   const refresh = () => {
     const c = config();
@@ -282,7 +282,7 @@ export function createStatusBar(context: vscode.ExtensionContext): void {
     item.text = `$(sparkle) ${model}${effort ? ` · ${effort}` : ''}`;
     const tip = new vscode.MarkdownString(
       [
-        '**Claude Git Commit Message**',
+        '**Claude Commit Writer**',
         '',
         `Model: \`${model}\``,
         `Batch model: \`${modelSetting(c, 'batchModel')}\``,

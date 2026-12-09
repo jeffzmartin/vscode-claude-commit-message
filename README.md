@@ -1,4 +1,4 @@
-# Claude Git Commit Message
+# Claude Commit Writer
 
 Claude writes your commit message with one click in the Source Control view.
 
@@ -12,7 +12,7 @@ Claude writes your commit message with one click in the Source Control view.
 
 ## Install
 
-- **VS Code:** [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=Ameva.claude-git-commit-message), or search for *Claude Git Commit Message* in the Extensions view.
+- **VS Code:** [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=Ameva.claude-git-commit-message), or search for *Claude Commit Writer* in the Extensions view.
 - **Cursor, Windsurf, VSCodium and other VS Code-based editors:** [Open VSX](https://open-vsx.org/extension/Ameva/claude-git-commit-message).
 
 You also need a Claude sign-in that the extension can use (see [Requirements](#requirements)).

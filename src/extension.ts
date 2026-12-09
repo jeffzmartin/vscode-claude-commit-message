@@ -26,7 +26,7 @@ const running = new Map<string, vscode.CancellationTokenSource>();
 const lastGenerated = new Map<string, string>();
 
 export function activate(context: vscode.ExtensionContext): void {
-  output = vscode.window.createOutputChannel('Claude Git Commit Message', { log: true });
+  output = vscode.window.createOutputChannel('Claude Commit Writer', { log: true });
   context.subscriptions.push(
     output,
     command('generate', (arg?: unknown) => generate(context, arg)),

@@ -1,8 +1,8 @@
 {
   "name": "claude-git-commit-message",
-  "displayName": "Claude Git Commit Message",
+  "displayName": "Claude Commit Writer",
   "description": "No API key: uses your Claude subscription. Writes git commit messages for changesets of any size, in your repository's own commit style.",
-  "version": "2026.12.1",
+  "version": "2026.12.2",
   "publisher": "Ameva",
   "license": "MIT",
   "repository": {
