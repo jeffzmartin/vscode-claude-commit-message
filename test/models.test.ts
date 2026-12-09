@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { ClaudeCli, ClaudeError, ClaudeRequest, ClaudeResponse, describeFailure, usageOf } from '../src/core/claude';
 import { Git } from '../src/core/git';
-import { contextWindowTokens, formatTokens, namesModel, singlePassBudget } from '../src/core/models';
+import { AvailableModel, closestModel, contextWindowTokens, formatTokens, isAlias, namesModel, parseModelList, singlePassBudget } from '../src/core/models';
 import { generateCommitMessage } from '../src/core/pipeline';
 import { baseSettings } from './helpers';
 
@@ -62,6 +62,74 @@ test('namesModel matches ids to aliases and full names', () => {
   assert.ok(namesModel('claude-opus-5-5', 'claude-opus-5-5'));
   assert.ok(!namesModel('claude-haiku-5-5', 'sonnet'));
   assert.ok(!namesModel('claude-haiku-5-5', ''));
+});
+
+// As the CLI lists them (Claude Code 2.1.339).
+const OFFERED: AvailableModel[] = parseModelList([
+  { value: 'default', resolvedModel: 'claude-sonnet-5-5', displayName: 'Default (recommended)' },
+  { value: 'opus', resolvedModel: 'claude-opus-5-5', displayName: 'Opus 5.5' },
+  { value: 'claude-opus-5', resolvedModel: 'claude-opus-5', displayName: 'Opus 5' },
+  { value: 'sonnet', resolvedModel: 'claude-sonnet-5-5', displayName: 'Sonnet 5.5' },
+  { value: 'claude-sonnet-5', resolvedModel: 'claude-sonnet-5', displayName: 'Sonnet 5' },
+  { value: 'fable', resolvedModel: 'claude-fable-5-2', displayName: 'Fable 5.2' },
+  { value: 'claude-fable-5-1', resolvedModel: 'claude-fable-5-1', displayName: 'Fable 5.1' },
+  { value: 'haiku', resolvedModel: 'claude-haiku-5-5', displayName: 'Haiku 5.5' },
+  { value: 'claude-haiku-4-5-20251001', resolvedModel: 'claude-haiku-4-5-20251001', displayName: 'Haiku 4.5' },
+  { value: 'claude-opus-4-6', resolvedModel: 'claude-opus-4-6', displayName: 'Opus 4.6' },
+]);
+
+test('parseModelList keeps entries with an id, once each', () => {
+  const models = parseModelList([{ value: 'opus', displayName: 'Opus' }, { value: 'OPUS' }, { value: '' }, null, 'x', { displayName: 'no id' }]);
+  assert.deepEqual(models, [{ id: 'opus', resolvedModel: undefined, displayName: 'Opus', description: undefined }]);
+  assert.deepEqual(parseModelList(undefined), []);
+});
+
+test('isAlias tells aliases from pinned ids', () => {
+  assert.ok(isAlias('opus'));
+  assert.ok(isAlias('sonnet[1m]'));
+  assert.ok(!isAlias('claude-opus-5'));
+  assert.ok(!isAlias('claude-haiku-4-5-20251001'));
+});
+
+test('closestModel keeps a model that is still offered', () => {
+  assert.equal(closestModel('opus', OFFERED), 'opus');
+  assert.equal(closestModel('Claude-Opus-5', OFFERED), 'claude-opus-5');
+  // The CLI does not list [1m] variants; the suffix stays.
+  assert.equal(closestModel('sonnet[1m]', OFFERED), 'sonnet[1m]');
+  assert.equal(closestModel('claude-sonnet-5-4[1m]', OFFERED), 'sonnet[1m]');
+  assert.equal(closestModel('', OFFERED), undefined);
+  assert.equal(closestModel('opus', []), undefined);
+});
+
+test('closestModel moves a pinned id to the nearest version of its family', () => {
+  // Offered only through its alias.
+  assert.equal(closestModel('claude-opus-5-5', OFFERED), 'opus');
+  // 5.4 is nearer 5.5 (opus) than 5.0.
+  assert.equal(closestModel('claude-opus-5-4', OFFERED), 'opus');
+  assert.equal(closestModel('claude-opus-5-1', OFFERED), 'claude-opus-5');
+  // A tie goes to the newer version.
+  assert.equal(closestModel('claude-fable-5-15', [...OFFERED.filter((m) => !m.id.includes('fable')), { id: 'claude-fable-5-10' }, { id: 'claude-fable-5-20' }]), 'claude-fable-5-20');
+  assert.equal(closestModel('claude-haiku-4-5', OFFERED), 'claude-haiku-4-5-20251001');
+  assert.equal(closestModel('claude-haiku-3-5', OFFERED), 'claude-haiku-4-5-20251001');
+  assert.equal(closestModel('claude-3-5-sonnet-20241022', OFFERED), 'claude-sonnet-5');
+  assert.equal(closestModel('claude-opus-6-1', OFFERED), 'opus');
+});
+
+test('closestModel moves an alias that is no longer offered to the newest of its family', () => {
+  const pinnedOnly = OFFERED.filter((m) => !isAlias(m.id));
+  assert.equal(closestModel('opus', pinnedOnly), 'claude-opus-5');
+  assert.equal(closestModel('fable[1m]', pinnedOnly), 'claude-fable-5-1[1m]');
+});
+
+test('closestModel prefers the same kind when an alias and a pinned id are the same version', () => {
+  const both: AvailableModel[] = [{ id: 'opus', resolvedModel: 'claude-opus-5-5' }, { id: 'claude-opus-5-5' }];
+  assert.equal(closestModel('claude-opus-5-4', both), 'claude-opus-5-5');
+  assert.equal(closestModel('claude-opus-5-5', both), 'claude-opus-5-5');
+});
+
+test('closestModel falls back to the CLI default for an unknown family', () => {
+  assert.equal(closestModel('mystery-model', OFFERED), 'default');
+  assert.equal(closestModel('mystery-model', [{ id: 'haiku' }]), 'haiku');
 });
 
 test('describeFailure classifies context, sign-in and rate-limit errors', () => {

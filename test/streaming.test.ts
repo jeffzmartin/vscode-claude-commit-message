@@ -43,15 +43,35 @@ if (mode === 'exit-early-once') {
   const marker = path.join(path.dirname(log), 'exited-once');
   if (!fs.existsSync(marker)) { fs.writeFileSync(marker, ''); process.exit(0); }
 }
+if (mode === 'crash-at-start') { process.stderr.write('boom\\n'); process.exit(3); }
 const system = fs.readFileSync(opt('--system-prompt-file'), 'utf8');
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
 out({ type: 'system', subtype: 'init' });
 let buf = '';
 process.stdin.on('data', (d) => {
   buf += d;
-  const nl = buf.indexOf('\\n');
-  if (nl >= 0) handle(JSON.parse(buf.slice(0, nl)).message.content);
+  let nl;
+  while ((nl = buf.indexOf('\\n')) >= 0) {
+    const msg = JSON.parse(buf.slice(0, nl));
+    buf = buf.slice(nl + 1);
+    if (msg.type === 'control_request') control(msg);
+    else handle(msg.message.content);
+  }
 });
+function control(msg) {
+  if (mode === 'no-models') {
+    out({ type: 'control_response', response: { subtype: 'error', request_id: msg.request_id, error: 'Unknown request' } });
+    return;
+  }
+  const models = [
+    { value: 'default', resolvedModel: 'claude-sonnet-5-5', displayName: 'Default (recommended)' },
+    { value: 'opus', resolvedModel: 'claude-opus-5-5', displayName: 'Opus 5.5' },
+    { value: 'claude-opus-5', displayName: 'Opus 5' },
+    { value: 'haiku', resolvedModel: 'claude-haiku-5-5' },
+  ];
+  out({ type: 'control_response', response: { subtype: 'success', request_id: 'other', response: { models: [] } } });
+  out({ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id, response: { models } } });
+}
 process.stdin.on('end', () => process.exit(0));
 function handle(prompt) {
   if (mode === 'hang') return;
@@ -88,6 +108,17 @@ const spec: CliSpec = { systemPrompt: 'SYS', model: 'haiku' };
 const request = (over: Partial<ClaudeRequest> = {}): ClaudeRequest => ({ ...spec, prompt: 'hello', ...over });
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Wait until `check` passes; fixed sleeps are flaky when the whole suite runs in parallel. */
+async function until(check: () => boolean, what: string, limitMs = 10000): Promise<void> {
+  const deadline = Date.now() + limitMs;
+  while (!check()) {
+    if (Date.now() > deadline) {
+      throw new Error(`Timed out waiting for ${what}`);
+    }
+    await wait(20);
+  }
+}
+
 test('streams the reply as it is written and returns the result', posixOnly, async () => {
   const { cli, starts } = fakeCli();
   const seen: string[] = [];
@@ -105,45 +136,93 @@ test('streams the reply as it is written and returns the result', posixOnly, asy
 test('a prepared process is used by the matching request', posixOnly, async () => {
   const { cli, starts } = fakeCli();
   const warm = cli.prepare(spec);
-  await wait(200);
-  assert.equal(starts().length, 1);
-  const r = await cli.run(request({ warm }));
-  assert.equal(r.text, 'echo: hello [SYS]');
-  assert.equal(starts().length, 1, 'no second process');
-  warm.dispose();
-  // Used once only: a second request starts its own process.
-  await cli.run(request({ warm }));
-  assert.equal(starts().length, 2);
+  try {
+    await until(() => starts().length === 1, 'the prepared process to start');
+    const r = await cli.run(request({ warm }));
+    assert.equal(r.text, 'echo: hello [SYS]');
+    assert.equal(starts().length, 1, 'no second process');
+    // Used once only: a second request starts its own process.
+    await cli.run(request({ warm }));
+    assert.equal(starts().length, 2);
+  } finally {
+    warm.dispose();
+  }
 });
 
 test('a prepared process for other options is not used', posixOnly, async () => {
   const { cli, starts } = fakeCli();
   const warm = cli.prepare({ ...spec, model: 'opus' });
-  const r = await cli.run(request({ warm }));
-  assert.equal(r.text, 'echo: hello [SYS]');
-  assert.equal(starts().length, 2);
-  warm.dispose();
+  try {
+    const r = await cli.run(request({ warm }));
+    assert.equal(r.text, 'echo: hello [SYS]');
+    assert.equal(starts().length, 2);
+  } finally {
+    warm.dispose();
+  }
 });
 
 test('an unsupported optional flag is dropped, also when the prepared process rejected it', posixOnly, async () => {
   const { cli, starts } = fakeCli(['--fake-reject', 'include-partial-messages']);
   const warm = cli.prepare(spec);
-  await wait(200);
-  const r = await cli.run(request({ warm }));
-  assert.equal(r.text, 'echo: hello [SYS]');
-  const all = starts();
-  assert.equal(all.length, 2);
-  assert.ok(all[0].includes('--include-partial-messages'));
-  assert.ok(!all[1].includes('--include-partial-messages'));
+  try {
+    await until(() => starts().length === 1, 'the prepared process to start');
+    const r = await cli.run(request({ warm }));
+    assert.equal(r.text, 'echo: hello [SYS]');
+    const all = starts();
+    assert.equal(all.length, 2);
+    assert.ok(all[0].includes('--include-partial-messages'));
+    assert.ok(!all[1].includes('--include-partial-messages'));
+  } finally {
+    warm.dispose();
+  }
 });
 
-test('a prepared process that already exited is replaced by a new one', posixOnly, async () => {
-  const { cli, starts } = fakeCli(['--fake-mode', 'exit-early-once']);
+test('a prepared process that ends without answering is replaced by a new one', posixOnly, async () => {
+  // However the timing falls, before or after the prompt is sent.
+  for (const pause of [0, 300]) {
+    const { cli, starts } = fakeCli(['--fake-mode', 'exit-early-once']);
+    const warm = cli.prepare(spec);
+    try {
+      await wait(pause);
+      const r = await cli.run(request({ warm }));
+      assert.equal(r.text, 'echo: hello [SYS]');
+      assert.equal(starts().length, 2);
+    } finally {
+      warm.dispose();
+    }
+  }
+});
+
+test('a request that fails after answering is not retried with a new process', posixOnly, async () => {
+  const { cli, starts } = fakeCli(['--fake-mode', 'not-signed-in']);
   const warm = cli.prepare(spec);
-  await wait(300);
-  const r = await cli.run(request({ warm }));
-  assert.equal(r.text, 'echo: hello [SYS]');
-  assert.equal(starts().length, 2);
+  try {
+    await assert.rejects(cli.run(request({ warm })), (e: unknown) => e instanceof ClaudeError && e.code === 'not-signed-in');
+    assert.equal(starts().length, 1);
+  } finally {
+    warm.dispose();
+  }
+});
+
+test('listModels asks the CLI with an initialize request and stops it', posixOnly, async () => {
+  const { cli, starts } = fakeCli();
+  const models = await cli.listModels();
+  assert.deepEqual(
+    models.map((m) => m.id),
+    ['default', 'opus', 'claude-opus-5', 'haiku'],
+  );
+  assert.equal(models[1].resolvedModel, 'claude-opus-5-5');
+  assert.equal(starts().length, 1);
+});
+
+test('listModels reports a CLI that cannot list its models', posixOnly, async () => {
+  const { cli } = fakeCli(['--fake-mode', 'no-models']);
+  await assert.rejects(cli.listModels(), (e: unknown) => e instanceof ClaudeError && /could not list its models/.test(e.message));
+});
+
+test('listModels reports a CLI that exits first', posixOnly, async () => {
+  const { cli } = fakeCli(['--fake-mode', 'crash-at-start']);
+  await assert.rejects(cli.listModels(), (e: unknown) => e instanceof ClaudeError && /boom/.test(e.details ?? ''));
 });
 
 test('an error result is classified', posixOnly, async () => {

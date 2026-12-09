@@ -3,6 +3,7 @@ import { existsSync, promises as fs, mkdtempSync, statSync, writeFileSync } from
 import * as os from 'os';
 import * as path from 'path';
 import { StringDecoder } from 'string_decoder';
+import { AvailableModel, parseModelList } from './models';
 import { CancelledError, Logger, throwIfAborted } from './types';
 
 export interface ClaudeRequest {
@@ -83,6 +84,8 @@ const OPTIONAL_FLAGS = new Set([
 const FLAGS_WITH_VALUE = new Set(['--effort', '--fallback-model']);
 /** How long a process may take to exit by itself after its reply before it is stopped. */
 const EXIT_GRACE_MS = 5000;
+/** A prepared process that no request has used by then stops itself, in case its owner never disposes of it. */
+const UNUSED_LIMIT_MS = 15 * 60 * 1000;
 
 /**
  * Runs the Claude Code CLI in print mode. The CLI handles authentication
@@ -132,8 +135,32 @@ export class ClaudeCli {
           this.unsupported.add(flag);
           continue;
         }
-        if (reused && proc.exitedBeforeSend) {
-          this.opts.log?.warn('The Claude CLI started ahead of time had already exited; starting a new one.');
+        // A process started ahead of time may have ended while it waited.
+        // Try once more with a new one, unless it answered or ran out of time.
+        if (reused && !proc.answered && !(e instanceof ClaudeError && e.code === 'timeout')) {
+          this.opts.log?.warn(`The Claude CLI started ahead of time ended without answering (${errorMessage(e)}); starting a new one.`);
+          continue;
+        }
+        throw e;
+      }
+    }
+    throw new ClaudeError('Claude CLI rejected its arguments.');
+  }
+
+  /**
+   * The models this CLI offers to the signed-in account, as it lists them in
+   * reply to an `initialize` control request (the list behind its /model
+   * menu). Starts a process, asks, and stops it; no prompt is sent.
+   */
+  async listModels(timeoutMs = this.opts.timeoutMs): Promise<AvailableModel[]> {
+    for (let attempt = 0; attempt < OPTIONAL_FLAGS.size + 1; attempt++) {
+      const proc = this.start({ systemPrompt: '' });
+      try {
+        return await proc.listModels(timeoutMs);
+      } catch (e) {
+        const flag = e instanceof ClaudeError ? unknownOptionIn(e.details ?? '') : undefined;
+        if (flag && OPTIONAL_FLAGS.has(flag) && !this.unsupported.has(flag)) {
+          this.unsupported.add(flag);
           continue;
         }
         throw e;
@@ -203,6 +230,8 @@ export class ClaudeCli {
 
 interface StreamEvent {
   type?: string;
+  /** For type "control_response". */
+  response?: { subtype?: string; request_id?: string; error?: unknown; response?: { models?: unknown } };
   parent_tool_use_id?: string | null;
   event?: { type?: string; delta?: { type?: string; text?: unknown } };
 }
@@ -214,8 +243,8 @@ interface StreamEvent {
 class CliProcess implements WarmCli {
   /** A request has taken this process. */
   private claimed = false;
-  /** True if the process ended before a prompt was sent to it. */
-  exitedBeforeSend = false;
+  /** The CLI sent its result, successful or not. */
+  answered = false;
   private readonly dir: string;
   private readonly child: ChildProcess;
   private spawnError?: NodeJS.ErrnoException;
@@ -227,6 +256,7 @@ class CliProcess implements WarmCli {
   private readonly noise: string[] = [];
   private onEvent?: (ev: StreamEvent & ResultJson) => void;
   private onExit?: () => void;
+  private readonly unusedTimer: NodeJS.Timeout;
 
   constructor(
     readonly owner: ClaudeCli,
@@ -264,6 +294,8 @@ class CliProcess implements WarmCli {
       this.spawnError = e;
       this.ended();
     });
+    this.unusedTimer = setTimeout(() => this.dispose(), UNUSED_LIMIT_MS);
+    this.unusedTimer.unref();
     this.child.on('close', (code) => {
       const tail = buffered + decoder.end();
       if (tail.trim()) {
@@ -292,6 +324,7 @@ class CliProcess implements WarmCli {
   send(req: ClaudeRequest, timeoutMs: number): Promise<ClaudeResponse> {
     this.claimed = true;
     this.sent = true;
+    clearTimeout(this.unusedTimer);
     const started = Date.now();
     return new Promise((resolve, reject) => {
       let settled = false;
@@ -350,6 +383,7 @@ class CliProcess implements WarmCli {
         if (ev.type !== 'result') {
           return;
         }
+        this.answered = true;
         this.finishInput();
         if (!ev.is_error && typeof ev.result === 'string') {
           const reply = ev.result;
@@ -362,34 +396,82 @@ class CliProcess implements WarmCli {
         settle(() => reject(new ClaudeError(failure.message, detail, failure.code)));
       };
       this.onExit = () => {
-        if (this.spawnError) {
-          const e = this.spawnError;
-          settle(() =>
-            reject(
-              e.code === 'ENOENT'
-                ? new ClaudeError(`Claude CLI not found at ${this.binary}.`, undefined, 'not-found')
-                : new ClaudeError(`Could not start Claude CLI: ${e.message}`),
-            ),
-          );
-          return;
-        }
-        if (req.signal?.aborted) {
-          settle(() => reject(new CancelledError()));
-          return;
-        }
-        const detail = [this.stderrText(), ...this.noise].filter(Boolean).join('\n');
-        const failure = describeFailure(detail, this.exitCode);
-        settle(() => reject(new ClaudeError(failure.message, detail, failure.code)));
+        const error = req.signal?.aborted && !this.spawnError ? new CancelledError() : this.exitError();
+        settle(() => reject(error));
       };
 
       if (this.exited) {
-        this.exitedBeforeSend = true;
         this.onExit();
         return;
       }
       const message = { type: 'user', message: { role: 'user', content: req.prompt } };
       this.child.stdin!.write(`${JSON.stringify(message)}\n`, 'utf8');
     });
+  }
+
+  /** Send an `initialize` control request and return the models in its reply, then stop the process. */
+  listModels(timeoutMs: number): Promise<AvailableModel[]> {
+    this.claimed = true;
+    clearTimeout(this.unusedTimer);
+    const requestId = `models-${Date.now()}`;
+    return new Promise((resolve, reject) => {
+      const finish = (fn: () => void) => {
+        clearTimeout(timer);
+        this.onEvent = undefined;
+        this.onExit = undefined;
+        this.stop();
+        fn();
+      };
+      const timer = setTimeout(
+        () => finish(() => reject(new ClaudeError(`Claude CLI did not list its models within ${Math.round(timeoutMs / 1000)}s.`, undefined, 'timeout'))),
+        timeoutMs,
+      );
+      this.onEvent = (ev) => {
+        if (ev.type === 'result') {
+          // Not expected without a prompt; an error result says why the CLI cannot answer.
+          const detail = [ev.result, this.stderrText()].filter(Boolean).join('\n') || 'no output';
+          const failure = describeFailure(detail, null);
+          finish(() => reject(new ClaudeError(failure.message, detail, failure.code)));
+          return;
+        }
+        if (ev.type !== 'control_response' || ev.response?.request_id !== requestId) {
+          return;
+        }
+        const r = ev.response;
+        if (r.subtype !== 'success') {
+          const detail = typeof r.error === 'string' ? r.error : JSON.stringify(r.error ?? r);
+          finish(() => reject(new ClaudeError(`Claude CLI could not list its models: ${firstLine(detail)}`, detail)));
+          return;
+        }
+        const models = parseModelList(r.response?.models);
+        finish(() =>
+          models.length ? resolve(models) : reject(new ClaudeError('This Claude CLI does not list its models; update Claude Code to get the model list.')),
+        );
+      };
+      this.onExit = () => {
+        const error = this.exitError();
+        finish(() => reject(error));
+      };
+      if (this.exited) {
+        this.onExit();
+        return;
+      }
+      const message = { type: 'control_request', request_id: requestId, request: { subtype: 'initialize' } };
+      this.child.stdin!.write(`${JSON.stringify(message)}\n`, 'utf8');
+    });
+  }
+
+  /** Why the process ended before it answered. */
+  private exitError(): ClaudeError {
+    const e = this.spawnError;
+    if (e) {
+      return e.code === 'ENOENT'
+        ? new ClaudeError(`Claude CLI not found at ${this.binary}.`, undefined, 'not-found')
+        : new ClaudeError(`Could not start Claude CLI: ${e.message}`);
+    }
+    const detail = [this.stderrText(), ...this.noise].filter(Boolean).join('\n');
+    const failure = describeFailure(detail, this.exitCode);
+    return new ClaudeError(failure.message, detail, failure.code);
   }
 
   private line(raw: string): void {
@@ -418,6 +500,7 @@ class CliProcess implements WarmCli {
       return;
     }
     this.exited = true;
+    clearTimeout(this.unusedTimer);
     void fs.rm(this.dir, { recursive: true, force: true }).catch(() => undefined);
     this.onExit?.();
   }
@@ -539,6 +622,10 @@ export function describeFailure(detail: string, code: number | null): { message:
     return { message: `Claude is rate limited or overloaded: ${firstLine(detail)}`, code: 'rate-limited' };
   }
   return { message: `Claude CLI failed${code !== null ? ` (exit ${code})` : ''}: ${firstLine(detail) || 'no output'}` };
+}
+
+function errorMessage(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
 }
 
 function firstLine(s: string): string {

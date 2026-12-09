@@ -1,19 +1,142 @@
-/** Models offered in the pickers. Any other alias or full model id can still be typed in. */
-export interface ModelChoice {
+/** A model the Claude CLI offers, as its `initialize` reply lists it. */
+export interface AvailableModel {
+  /** What to pass as --model: an alias such as "opus" or a full id such as "claude-opus-5". */
   id: string;
-  description: string;
+  /** The model id an alias currently stands for. */
+  resolvedModel?: string;
+  displayName?: string;
+  description?: string;
 }
 
-export const MODEL_CHOICES: ModelChoice[] = [
-  { id: 'sonnet', description: 'Latest Sonnet: fast and capable' },
-  { id: 'opus', description: 'Latest Opus: strongest everyday model' },
-  { id: 'haiku', description: 'Latest Haiku: fastest and cheapest (recommended)' },
-  { id: 'fable', description: 'Latest Fable: most capable, slowest' },
-  { id: 'claude-sonnet-5-5', description: 'Claude Sonnet 5.5 (pinned)' },
-  { id: 'claude-opus-5-5', description: 'Claude Opus 5.5 (pinned)' },
-  { id: 'claude-haiku-5-5', description: 'Claude Haiku 5.5 (pinned)' },
-  { id: 'claude-fable-5-2', description: 'Claude Fable 5.2 (pinned)' },
+/**
+ * Used until the Claude CLI has reported its own list. Values from this list
+ * are never rewritten: only a list the CLI reported moves a setting to the
+ * closest model.
+ */
+export const BUILTIN_MODELS: AvailableModel[] = [
+  { id: 'haiku', resolvedModel: 'claude-haiku-5-5', displayName: 'Haiku 5.5', description: 'Fastest and cheapest (recommended)' },
+  { id: 'sonnet', resolvedModel: 'claude-sonnet-5-5', displayName: 'Sonnet 5.5', description: 'Fast and capable' },
+  { id: 'opus', resolvedModel: 'claude-opus-5-5', displayName: 'Opus 5.5', description: 'Strongest everyday model' },
+  { id: 'fable', resolvedModel: 'claude-fable-5-2', displayName: 'Fable 5.2', description: 'Most capable, slowest' },
 ];
+
+/** Read the `models` array of the CLI's `initialize` reply; entries without an id are skipped. */
+export function parseModelList(raw: unknown): AvailableModel[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+  const seen = new Set<string>();
+  const models: AvailableModel[] = [];
+  for (const m of raw) {
+    const id = m && typeof m === 'object' ? str((m as { value?: unknown }).value) : undefined;
+    if (!id || seen.has(id.toLowerCase())) {
+      continue;
+    }
+    seen.add(id.toLowerCase());
+    const o = m as { resolvedModel?: unknown; displayName?: unknown; description?: unknown };
+    models.push({ id, resolvedModel: str(o.resolvedModel), displayName: str(o.displayName), description: str(o.description) });
+  }
+  return models;
+}
+
+/** True for an alias that always means the latest version ("opus"), false for a pinned id ("claude-opus-5-5"). */
+export function isAlias(id: string): boolean {
+  return !/\d/.test(id.replace(/\[1m\]\s*$/i, ''));
+}
+
+interface ModelVersion {
+  family: string;
+  /** major * 1000 + minor; Infinity for an alias with nothing to resolve it. */
+  version: number;
+}
+
+/**
+ * Family and version from a model name: "claude-opus-5-5" is opus 5.5,
+ * "claude-haiku-4-5-20251001" haiku 4.5, "claude-3-5-sonnet-20241022"
+ * sonnet 3.5, and a bare alias ("opus") the family with no version.
+ */
+function parseVersion(name: string): ModelVersion | undefined {
+  const parts = name
+    .toLowerCase()
+    .replace(/\[1m\]\s*$/, '')
+    .split(/[-._\s]+/)
+    .filter(Boolean);
+  const family = parts.find((p) => /^[a-z]+$/.test(p) && p !== 'claude' && p !== 'default' && p !== 'latest');
+  if (!family) {
+    return undefined;
+  }
+  // One- or two-digit parts are the version; longer ones are dates.
+  const nums = parts.filter((p) => /^\d{1,2}$/.test(p)).map(Number);
+  return { family, version: nums.length ? nums[0] * 1000 + (nums[1] ?? 0) : Infinity };
+}
+
+function sameName(a: string | undefined, b: string): boolean {
+  return a !== undefined && a.toLowerCase() === b.toLowerCase();
+}
+
+/**
+ * The model in `available` closest to `prior`, for when the list is reloaded
+ * and the saved model may no longer be offered. In order: the same name; a
+ * model whose alias currently resolves to it; the same family at the nearest
+ * version (newer wins a tie, and an alias stays an alias where it can); the
+ * CLI's default. A "[1m]" suffix is kept. Undefined when the list or `prior`
+ * is empty.
+ */
+export function closestModel(prior: string, available: AvailableModel[]): string | undefined {
+  const name = prior.trim();
+  if (!name || available.length === 0) {
+    return undefined;
+  }
+  const exact = available.find((m) => sameName(m.id, name));
+  if (exact) {
+    return exact.id;
+  }
+  // The CLI does not list "[1m]" variants; match the model and keep the suffix.
+  const suffix = name.match(/\[1m\]\s*$/i)?.[0];
+  if (suffix) {
+    const base = closestBase(name.slice(0, -suffix.length), available);
+    return base === 'default' ? base : `${base}[1m]`;
+  }
+  return closestBase(name, available);
+}
+
+function closestBase(base: string, available: AvailableModel[]): string {
+  const baseMatch = available.find((m) => sameName(m.id, base));
+  if (baseMatch) {
+    return baseMatch.id;
+  }
+  const sameModel = available.filter((m) => sameName(m.resolvedModel, base));
+  if (sameModel.length) {
+    // Prefer an entry of the same kind (pinned or alias) as the saved one.
+    return (sameModel.find((m) => isAlias(m.id) === isAlias(base)) ?? sameModel[0]).id;
+  }
+  const wanted = parseVersion(base);
+  if (wanted) {
+    const candidates = available
+      .map((m) => {
+        // The family comes from the id itself, so "default" is not a candidate.
+        const own = parseVersion(m.id);
+        const resolved = m.resolvedModel ? parseVersion(m.resolvedModel) : undefined;
+        const fromName = m.displayName ? parseVersion(m.displayName) : undefined;
+        const version = [own, resolved, fromName].find((v) => v && Number.isFinite(v.version))?.version ?? Infinity;
+        return own && own.family === wanted.family ? { m, version } : undefined;
+      })
+      .filter((c): c is { m: AvailableModel; version: number } => c !== undefined);
+    if (candidates.length) {
+      const distance = (v: number) =>
+        Number.isFinite(wanted.version) ? (Number.isFinite(v) ? Math.abs(v - wanted.version) : Infinity) : Number.isFinite(v) ? -v : 0;
+      candidates.sort(
+        (a, b) =>
+          distance(a.version) - distance(b.version) ||
+          (Number.isFinite(b.version) ? b.version : 1e9) - (Number.isFinite(a.version) ? a.version : 1e9) ||
+          Number(isAlias(b.m.id) === isAlias(base)) - Number(isAlias(a.m.id) === isAlias(base)),
+      );
+      return candidates[0].m.id;
+    }
+  }
+  return (available.find((m) => m.id.toLowerCase() === 'default') ?? available[0]).id;
+}
 
 export const EFFORT_LEVELS = ['', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 

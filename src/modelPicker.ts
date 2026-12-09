@@ -1,5 +1,14 @@
 import * as vscode from 'vscode';
-import { ContextWindow, EFFORT_LEVELS, MODEL_CHOICES, contextWindowTokens, formatTokens } from './core/models';
+import {
+  AvailableModel,
+  BUILTIN_MODELS,
+  ContextWindow,
+  EFFORT_LEVELS,
+  closestModel,
+  contextWindowTokens,
+  formatTokens,
+  isAlias,
+} from './core/models';
 import type { API } from './gitApi';
 
 export const SECTION = 'claudeCommitMessage';
@@ -15,7 +24,7 @@ function config(): vscode.WorkspaceConfiguration {
   return vscode.workspace.getConfiguration(SECTION, currentScope());
 }
 
-type ModelSetting = 'model' | 'batchModel' | 'fallbackModel';
+export type ModelSetting = 'model' | 'batchModel' | 'fallbackModel';
 
 const MODEL_SETTING_LABEL: Record<ModelSetting, string> = {
   model: 'model that writes the commit message',
@@ -23,12 +32,73 @@ const MODEL_SETTING_LABEL: Record<ModelSetting, string> = {
   fallbackModel: 'fallback model (used when the main model is busy)',
 };
 
-const CUSTOM = '$(edit) Enter a model name or id…';
-
 // Context windows the CLI reported, by model setting value, kept across sessions.
 const WINDOWS_KEY = 'reportedContextWindows';
 let store: vscode.Memento | undefined;
 let refreshStatusBar: () => void = () => undefined;
+
+// The models the Claude CLI last listed, kept across sessions and reloaded at each start.
+const MODELS_KEY = 'availableModels';
+
+interface StoredModels {
+  models: AvailableModel[];
+  /** When the CLI listed them (ms since epoch). */
+  listedAt: number;
+}
+
+/** The models to offer: the list the CLI last reported, or the built-in one until it has. */
+export function offeredModels(): { models: AvailableModel[]; fromCli: boolean } {
+  const stored = store?.get<StoredModels>(MODELS_KEY);
+  return stored?.models?.length ? { models: stored.models, fromCli: true } : { models: BUILTIN_MODELS, fromCli: false };
+}
+
+/**
+ * The model to use for a saved setting: itself if the CLI still offers it,
+ * otherwise the closest one it does offer. Unchanged until the CLI has
+ * listed its models, and for an empty value.
+ */
+export function resolveModel(value: string): string {
+  const { models, fromCli } = offeredModels();
+  return (fromCli && closestModel(value, models)) || value;
+}
+
+const MODEL_DEFAULTS: Record<ModelSetting, string> = { model: 'haiku', batchModel: 'haiku', fallbackModel: '' };
+
+/** A model setting as it will be used: trimmed, defaulted, and mapped to a model the CLI offers. */
+export function modelSetting(c: vscode.WorkspaceConfiguration, key: ModelSetting): string {
+  const value = c.get<string>(key, MODEL_DEFAULTS[key]).trim() || MODEL_DEFAULTS[key];
+  return value && resolveModel(value);
+}
+
+const MODEL_SETTINGS: ModelSetting[] = ['model', 'batchModel', 'fallbackModel'];
+
+/**
+ * Save the list the CLI just reported and move each model setting in user
+ * settings that it no longer offers to the closest one it does. Workspace
+ * and folder values are left in their files (they may be committed) and are
+ * mapped the same way when read. Returns a line per setting changed.
+ */
+export async function setOfferedModels(models: AvailableModel[]): Promise<string[]> {
+  if (!store || models.length === 0) {
+    return [];
+  }
+  await store.update(MODELS_KEY, { models, listedAt: Date.now() } satisfies StoredModels);
+  const changes: string[] = [];
+  const c = vscode.workspace.getConfiguration(SECTION);
+  for (const key of MODEL_SETTINGS) {
+    const saved = c.inspect<string>(key)?.globalValue;
+    if (typeof saved !== 'string' || !saved.trim()) {
+      continue;
+    }
+    const closest = resolveModel(saved.trim());
+    if (closest !== saved) {
+      await c.update(key, closest, vscode.ConfigurationTarget.Global);
+      changes.push(`${key}: ${saved} is no longer offered by the Claude CLI; changed to ${closest}.`);
+    }
+  }
+  refreshStatusBar();
+  return changes;
+}
 
 export function reportedWindow(model: string): number | undefined {
   return store?.get<Record<string, number>>(WINDOWS_KEY, {})[model];
@@ -64,42 +134,35 @@ export async function pickModel(setting: ModelSetting, current: string, title?: 
   if (setting === 'fallbackModel') {
     items.push({ label: NONE, value: '', description: current ? undefined : 'current' });
   }
-  items.push({ label: 'Aliases (always the latest version)', kind: vscode.QuickPickItemKind.Separator });
-  for (const [i, m] of MODEL_CHOICES.entries()) {
-    if (i > 0 && m.id.startsWith('claude-') && !MODEL_CHOICES[i - 1].id.startsWith('claude-')) {
-      items.push({ label: 'Pinned versions', kind: vscode.QuickPickItemKind.Separator });
+  const { models, fromCli } = offeredModels();
+  const selected = current && resolveModel(current);
+  const groups: [string, AvailableModel[]][] = [
+    ['Aliases (always the latest version)', models.filter((m) => isAlias(m.id))],
+    ['Specific versions', models.filter((m) => !isAlias(m.id))],
+  ];
+  for (const [heading, group] of groups) {
+    if (!group.length) {
+      continue;
     }
-    items.push({
-      label: m.id === current ? `$(check) ${m.id}` : m.id,
-      description: m.description,
-      value: m.id,
-    });
+    items.push({ label: heading, kind: vscode.QuickPickItemKind.Separator });
+    for (const m of group) {
+      const name = m.displayName && m.displayName.toLowerCase() !== m.id.toLowerCase() ? m.displayName : undefined;
+      items.push({
+        label: m.id === selected?.replace(/\[1m\]\s*$/i, '') ? `$(check) ${m.id}` : m.id,
+        description: [name, m.description].filter(Boolean).join(' · ') || undefined,
+        value: m.id,
+      });
+    }
   }
-  const known = MODEL_CHOICES.some((m) => m.id === current);
-  items.push({ label: '', kind: vscode.QuickPickItemKind.Separator });
-  if (current && !known) {
-    items.push({ label: `$(check) ${current}`, description: 'current (custom)', value: current });
-  }
-  items.push({ label: CUSTOM });
 
   const pick = await vscode.window.showQuickPick(items, {
     title: title ?? `Claude Commit: ${MODEL_SETTING_LABEL[setting]}`,
-    placeHolder: current ? `Current: ${current}` : 'Choose a model',
+    placeHolder:
+      (selected ? `Current: ${selected}` : 'Choose a model') +
+      (fromCli ? '' : " (built-in list; the Claude CLI's own list loads when VS Code starts)"),
     matchOnDescription: true,
   });
-  if (!pick) {
-    return undefined;
-  }
-  if (pick.label === CUSTOM) {
-    const typed = await vscode.window.showInputBox({
-      title: `Claude Commit: ${MODEL_SETTING_LABEL[setting]}`,
-      prompt: 'Any model alias or full model id the Claude CLI accepts, for example "sonnet[1m]" or "claude-opus-5-5".',
-      value: current,
-      validateInput: (v) => (/\s/.test(v.trim()) ? 'Model names have no spaces.' : undefined),
-    });
-    return typed === undefined ? undefined : typed.trim();
-  }
-  return pick.value;
+  return pick?.value;
 }
 
 /** Write a setting at the most specific level it is already set (folder, workspace), otherwise in user settings. */
@@ -117,9 +180,10 @@ async function update(key: string, value: unknown): Promise<string> {
 }
 
 export async function selectModel(setting: ModelSetting = 'model'): Promise<void> {
-  const current = config().get<string>(setting, '').trim();
+  const saved = config().get<string>(setting, '').trim();
+  const current = saved && resolveModel(saved);
   const chosen = await pickModel(setting, current);
-  if (chosen === undefined || chosen === current) {
+  if (chosen === undefined || chosen === saved) {
     return;
   }
   // An empty model or batch model means the default, so remove the value. An
@@ -162,12 +226,12 @@ async function selectContextWindow(): Promise<void> {
 /** One menu for all model-related settings, used by the status bar item. */
 export async function configure(): Promise<void> {
   const c = config();
-  const model = c.get<string>('model', 'haiku') || 'haiku';
+  const model = modelSetting(c, 'model');
   const windowSetting = c.get<ContextWindow>('contextWindow', 'auto');
   const items: (vscode.QuickPickItem & { run: () => Promise<void> })[] = [
     { label: '$(sparkle) Model', description: model, run: () => selectModel('model') },
-    { label: '$(layers) Batch model', description: c.get<string>('batchModel', 'haiku') || 'haiku', run: () => selectModel('batchModel') },
-    { label: '$(debug-step-over) Fallback model', description: c.get<string>('fallbackModel', '') || 'none', run: () => selectModel('fallbackModel') },
+    { label: '$(layers) Batch model', description: modelSetting(c, 'batchModel'), run: () => selectModel('batchModel') },
+    { label: '$(debug-step-over) Fallback model', description: modelSetting(c, 'fallbackModel') || 'none', run: () => selectModel('fallbackModel') },
     { label: '$(dashboard) Effort', description: c.get<string>('effort', '') || 'CLI default', run: selectEffort },
     {
       label: '$(symbol-ruler) Context window',
@@ -211,7 +275,7 @@ export function createStatusBar(context: vscode.ExtensionContext): void {
       item.hide();
       return;
     }
-    const model = c.get<string>('model', 'haiku') || 'haiku';
+    const model = modelSetting(c, 'model');
     const effort = c.get<string>('effort', '');
     const windowSetting = c.get<ContextWindow>('contextWindow', 'auto');
     const window = windowFor(windowSetting, model);
@@ -221,8 +285,8 @@ export function createStatusBar(context: vscode.ExtensionContext): void {
         '**Claude Commit Message**',
         '',
         `Model: \`${model}\``,
-        `Batch model: \`${c.get<string>('batchModel', 'haiku') || 'haiku'}\``,
-        `Fallback model: ${c.get<string>('fallbackModel', '') ? `\`${c.get<string>('fallbackModel')}\`` : 'none'}`,
+        `Batch model: \`${modelSetting(c, 'batchModel')}\``,
+        `Fallback model: ${modelSetting(c, 'fallbackModel') ? `\`${modelSetting(c, 'fallbackModel')}\`` : 'none'}`,
         `Effort: ${effort || 'CLI default'}`,
         `Context window: ${window}`,
         '',

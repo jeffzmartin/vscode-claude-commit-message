@@ -11,10 +11,12 @@ import {
   configure,
   createStatusBar,
   currentScope,
+  modelSetting,
   pickModel,
   rememberWindow,
   reportedWindow,
   selectModel,
+  setOfferedModels,
   watchRepositories,
 } from './modelPicker';
 
@@ -29,7 +31,7 @@ export function activate(context: vscode.ExtensionContext): void {
     output,
     command('generate', (arg?: unknown) => generate(context, arg)),
     command('generateWithModel', async (arg?: unknown) => {
-      const current = vscode.workspace.getConfiguration(SECTION, currentScope()).get<string>('model', 'haiku') || 'haiku';
+      const current = modelSetting(vscode.workspace.getConfiguration(SECTION, currentScope()), 'model');
       const model = await pickModel('model', current, 'Claude Commit: generate once with model (settings unchanged)');
       if (model) {
         await generate(context, arg, model);
@@ -41,6 +43,8 @@ export function activate(context: vscode.ExtensionContext): void {
     command('showLog', () => output.show()),
   );
   createStatusBar(context);
+  // Reloaded at every start, so the pickers offer what the CLI offers today.
+  void loadModelList(context);
   getGitApi()
     .then((api) => watchRepositories(context, api))
     // Only the status bar depends on this; generate reports the same failure when run.
@@ -60,6 +64,37 @@ async function rememberReportedWindow(settings: Settings, answered: string | und
     !namesModel(answered, settings.model);
   if (!byFallback) {
     await rememberWindow(settings.model, tokens);
+  }
+}
+
+/**
+ * Ask the Claude CLI which models it offers, save the list for the pickers,
+ * and move model settings it no longer offers to the closest one it does.
+ * Failures are logged only: the last list (or the built-in one) stays.
+ */
+async function loadModelList(context: vscode.ExtensionContext): Promise<void> {
+  try {
+    const located = await findClaude(context);
+    if (!located) {
+      logger.warn('Claude CLI not found; the model list was not refreshed.');
+      return;
+    }
+    const c = vscode.workspace.getConfiguration(SECTION);
+    const claude = new ClaudeCli({
+      binary: located.path,
+      safeMode: c.get('safeMode', true),
+      extraArgs: c.get<string[]>('extraArgs', []),
+      timeoutMs: 60_000,
+      log: logger,
+    });
+    const models = await claude.listModels();
+    logger.info(`The Claude CLI offers ${models.length} models: ${models.map((m) => m.id).join(', ')}`);
+    for (const change of await setOfferedModels(models)) {
+      logger.info(change);
+      vscode.window.setStatusBarMessage(`$(sparkle) Claude Commit: ${change}`, 8000);
+    }
+  } catch (e) {
+    logFailure('Could not load the model list from the Claude CLI; keeping the last one', e);
   }
 }
 
@@ -83,7 +118,7 @@ function readSettings(scope?: vscode.Uri, modelOverride?: string): Settings {
   const c = vscode.workspace.getConfiguration(SECTION, scope);
   const untracked = c.get<'auto' | 'always' | 'never'>('includeUntracked', 'auto');
   const gitConfig = vscode.workspace.getConfiguration('git', scope);
-  const model = modelOverride?.trim() || c.get('model', 'haiku').trim() || 'haiku';
+  const model = modelOverride?.trim() || modelSetting(c, 'model');
   const windowTokens = contextWindowTokens(c.get<ContextWindow>('contextWindow', 'auto'), model, reportedWindow(model));
   // VS Code's smart commit includes untracked files only with these defaults.
   const smartCommitIncludesUntracked =
@@ -91,8 +126,8 @@ function readSettings(scope?: vscode.Uri, modelOverride?: string): Settings {
     gitConfig.get<string>('untrackedChanges', 'mixed') === 'mixed';
   return {
     model,
-    batchModel: c.get('batchModel', 'haiku').trim() || 'haiku',
-    fallbackModel: c.get('fallbackModel', '').trim(),
+    batchModel: modelSetting(c, 'batchModel'),
+    fallbackModel: modelSetting(c, 'fallbackModel'),
     effort: c.get('effort', ''),
     contextWindowTokens: windowTokens,
     safeMode: c.get('safeMode', true),

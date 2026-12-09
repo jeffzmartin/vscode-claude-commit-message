@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The model pickers list the models the Claude CLI offers your account, reloaded each time VS Code starts, instead of a fixed list with free text. If a saved model is no longer offered, the closest version of the same model is used (and saved in user settings).
+- Settings are grouped (Model, Message, Changes, Large changesets, Claude CLI) and ordered by how often they are changed, in the Settings editor and in the README.
 - The default model is now `haiku`, which writes messages noticeably faster. Set `claudeCommitMessage.model` to `sonnet` to go back.
 - The message appears in the commit box while it is being written. If you type in the box meanwhile, the preview stops and your text is kept; if generation fails or is cancelled, the box gets its original text back.
 - The Claude CLI for the final message now starts while the changes are still being read, so its startup time no longer adds to the wait. The CLI is driven through `--input-format stream-json` / `--output-format stream-json`.

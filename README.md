@@ -19,13 +19,15 @@ If the commit box already has text, it is sent to Claude as notes about the chan
 
 The status bar shows your preferred model (for example `haiku · high`). Click it to change:
 
-- **Model**: the model that writes the message. Pick an alias (`sonnet`, `opus`, `haiku`, `fable`), which always means the latest version, a pinned id such as `claude-opus-5-5`, or type any name the Claude CLI accepts.
+- **Model**: the model that writes the message, picked from the models the Claude CLI offers your account. An alias (`sonnet`, `opus`, `haiku`, `fable`) always means the latest version; an id such as `claude-opus-5` stays on that version.
 - **Batch model**: the model that summarizes groups of files when a changeset is too large for one request.
 - **Fallback model**: used when the preferred model is busy, overloaded or unavailable (the CLI's `--fallback-model`).
 - **Effort**: `--effort` for the final message.
 - **Context window**: sets how much diff goes into one request (see below).
 
 Other ways to get there: **Claude Commit: Select Preferred Model**, **Claude Commit: Model, Effort and Context Window...**, or the **...** menu of the Source Control view. To try a different model for one commit without changing your settings, use **Generate Commit Message with Model...** from that menu.
+
+The model list comes from the Claude CLI and is reloaded each time VS Code starts (the last list is kept, so the pickers work offline). If a saved model is no longer offered, the closest version of the same model is used: a retired `claude-opus-5-4` becomes `opus` (5.5) rather than `claude-opus-5` (5.0), a tie goes to the newer version, and a `[1m]` suffix is kept. User settings are updated to the new model; workspace and folder settings are mapped the same way when read but their files are not rewritten. **Show Log** lists the models offered and any setting that was moved.
 
 All of these settings can be set per workspace or per folder, so each repository can have its own preferred model.
 
@@ -72,31 +74,55 @@ Use `conventionalCommits`, `includeBody`, `language` and `customInstructions` to
 
 ## Settings
 
+The settings are grouped in the same order in the Settings editor.
+
+**Model**
+
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| `claudeCommitMessage.claudePath` | (auto) | Path to the `claude` executable |
 | `claudeCommitMessage.model` | `haiku` | Preferred model; writes the final message |
-| `claudeCommitMessage.batchModel` | `haiku` | Model that summarizes file groups for large changesets |
-| `claudeCommitMessage.fallbackModel` | (none) | Model used when the preferred one is busy or unavailable |
 | `claudeCommitMessage.effort` | (CLI default) | `--effort` for the final message |
 | `claudeCommitMessage.contextWindow` | `auto` | `auto` (reported by the CLI), `200k` or `1m` |
+| `claudeCommitMessage.fallbackModel` | (none) | Model used when the preferred one is busy or unavailable |
+| `claudeCommitMessage.batchModel` | `haiku` | Model that summarizes file groups for large changesets |
 | `claudeCommitMessage.showModelInStatusBar` | `true` | Show the model in the status bar |
-| `claudeCommitMessage.safeMode` | `true` | Run the CLI with `--safe-mode` (ignores your CLAUDE.md, hooks, plugins). Turn off if your sign-in depends on `~/.claude/settings.json`, such as Bedrock or Vertex settings |
+
+**Message**
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
 | `claudeCommitMessage.conventionalCommits` | `auto` | `auto` follows recent commits; `always` or `never` |
 | `claudeCommitMessage.includeBody` | `auto` | `auto`, `always` or `never` |
 | `claudeCommitMessage.subjectMaxLength` | `72` | Subject line limit |
 | `claudeCommitMessage.language` | (English) | Language of the message |
 | `claudeCommitMessage.customInstructions` | | Extra prompt instructions |
 | `claudeCommitMessage.useInputBoxAsHint` | `true` | Send existing commit box text as notes |
+| `claudeCommitMessage.recentCommitCount` | `10` | Commit subjects used as style examples |
+
+**Changes**
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
 | `claudeCommitMessage.includeUntracked` | `auto` | Include untracked files when nothing is staged |
 | `claudeCommitMessage.excludeContentPatterns` | lockfiles, `*.min.js`, … | Files listed without content |
+| `claudeCommitMessage.contextLines` | `3` | Context lines per hunk |
+
+**Large changesets**
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
 | `claudeCommitMessage.singlePassMaxChars` | `0` (from context window) | Upper size for a single request |
 | `claudeCommitMessage.chunkMaxChars` | `80000` | Diff size per group for large changesets |
+| `claudeCommitMessage.concurrency` | `4` | Parallel group summaries |
 | `claudeCommitMessage.maxFileDiffChars` | `16000` | Per-file diff cap |
 | `claudeCommitMessage.maxTotalDiffChars` | `800000` | Total diff budget |
-| `claudeCommitMessage.concurrency` | `4` | Parallel group summaries |
-| `claudeCommitMessage.contextLines` | `3` | Context lines per hunk |
-| `claudeCommitMessage.recentCommitCount` | `10` | Commit subjects used as style examples |
+
+**Claude CLI**
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `claudeCommitMessage.claudePath` | (auto) | Path to the `claude` executable |
+| `claudeCommitMessage.safeMode` | `true` | Run the CLI with `--safe-mode` (ignores your CLAUDE.md, hooks, plugins). Turn off if your sign-in depends on `~/.claude/settings.json`, such as Bedrock or Vertex settings |
 | `claudeCommitMessage.timeoutSeconds` | `180` | Timeout per CLI call |
 | `claudeCommitMessage.extraArgs` | `[]` | Extra CLI arguments |
 
