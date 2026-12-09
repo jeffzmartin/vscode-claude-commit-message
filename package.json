@@ -1,10 +1,23 @@
 {
   "name": "claude-commit-message",
   "displayName": "Claude Commit Message",
-  "description": "Generate high-quality git commit messages with Claude, using your existing Claude Code CLI or Claude Desktop sign-in. Handles very large changesets.",
-  "version": "0.1.0",
-  "publisher": "local",
+  "description": "No API key: uses your Claude subscription. Writes git commit messages for changesets of any size, in your repository's own commit style.",
+  "version": "2026.12.1",
+  "publisher": "jeffzmartin",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jeffzmartin/vscode-claude-commit-message.git"
+  },
+  "bugs": {
+    "url": "https://github.com/jeffzmartin/vscode-claude-commit-message/issues"
+  },
+  "homepage": "https://github.com/jeffzmartin/vscode-claude-commit-message#readme",
   "icon": "images/icon.png",
+  "galleryBanner": {
+    "color": "#C9623F",
+    "theme": "dark"
+  },
   "private": true,
   "engines": {
     "vscode": "^1.90.0"
@@ -17,8 +30,25 @@
     "git",
     "commit",
     "commit message",
+    "commit message generator",
+    "git commit message",
+    "generate commit message",
+    "ai commit",
+    "ai commit message",
+    "auto commit message",
+    "conventional commits",
+    "source control",
+    "scm",
     "claude",
-    "ai"
+    "claude code",
+    "anthropic",
+    "ai",
+    "llm",
+    "haiku",
+    "sonnet",
+    "opus",
+    "no api key",
+    "large changeset"
   ],
   "main": "./dist/extension.js",
   "capabilities": {
@@ -33,9 +63,6 @@
   ],
   "activationEvents": [
     "onStartupFinished"
-  ],
-  "enabledApiProposals": [
-    "contribSourceControlInputBoxMenu"
   ],
   "contributes": {
     "commands": [
@@ -73,12 +100,6 @@
       }
     ],
     "menus": {
-      "scm/inputBox": [
-        {
-          "command": "claudeCommitMessage.generate",
-          "when": "scmProvider == git"
-        }
-      ],
       "scm/title": [
         {
           "command": "claudeCommitMessage.generate",
@@ -384,7 +405,12 @@
     "watch": "node scripts/build.mjs --watch",
     "typecheck": "tsc -p . --noEmit",
     "test": "tsc -p tsconfig.test.json && node --test \"out-test/test/*.test.js\"",
-    "package": "npm run typecheck && npm test && node scripts/build.mjs --production && vsce package --no-dependencies --skip-license --allow-missing-repository",
+    "package": "npm run typecheck && npm test && node scripts/version.mjs && node scripts/build.mjs --production && vsce package --no-dependencies",
+    "version:next": "node scripts/version.mjs --dry-run",
+    "publish": "node scripts/publish.mjs",
+    "publish:marketplace": "node scripts/publish.mjs marketplace",
+    "publish:openvsx": "node scripts/publish.mjs openvsx",
+    "demo-gif": "node scripts/demo-gif.mjs",
     "vscode:prepublish": "node scripts/build.mjs --production",
     "e2e": "tsc -p tsconfig.test.json && node out-test/test/e2e.js"
   },
@@ -393,6 +419,7 @@
     "@types/vscode": "~1.90.0",
     "@vscode/vsce": "^3.2.0",
     "esbuild": "^0.25.0",
+    "ovsx": "^1.4.0",
     "typescript": "~5.9.0"
   }
 }

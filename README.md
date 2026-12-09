@@ -1,6 +1,21 @@
 # Claude Commit Message
 
-Generate a commit message for your changes with Claude, from the Source Control view. The extension uses your existing Claude sign-in through the Claude Code CLI: no API key, and no credentials stored by the extension.
+Claude writes your commit message with one click in the Source Control view.
+
+- **No API key.** It uses your Claude subscription through the Claude Code CLI or Claude Desktop sign-in you already have. The extension stores no credentials.
+- **Changesets of any size.** Thousands of files and very large diffs are summarized in parallel groups, so the message still covers the whole change.
+- **Your repository's commit style.** It reads your recent commit subjects and your branch name, so it follows Conventional Commits, ticket prefixes and capitalization when your history does.
+
+<!-- Record the demo with `npm run demo-gif -- <recording.mov>`, push images/demo.gif, then uncomment:
+![Click the sparkle button in Source Control and the commit message streams into the box](images/demo.gif)
+-->
+
+## Install
+
+- **VS Code:** [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=jeffzmartin.claude-commit-message), or search for *Claude Commit Message* in the Extensions view.
+- **Cursor, Windsurf, VSCodium and other VS Code-based editors:** [Open VSX](https://open-vsx.org/extension/jeffzmartin/claude-commit-message).
+
+You also need a Claude sign-in that the extension can use (see [Requirements](#requirements)).
 
 ## Use
 
@@ -146,6 +161,32 @@ The CLI runs in your temp folder, with no tools and no MCP servers. The diff goe
 npm install
 npm test          # unit tests + git integration tests
 npm run e2e       # optional: live run against your Claude CLI
-npm run package   # typecheck, test, bundle, and build the .vsix
-code --install-extension claude-commit-message-0.1.0.vsix
+npm run package   # typecheck, test, bump the version, bundle, and build the .vsix
+code --install-extension claude-commit-message-2026.12.1.vsix   # use the version just built
 ```
+
+### Versioning
+
+Versions are `yyyy.m.build`: the year, the month, and a build number that starts at 1 each month, for example `2026.12.1`, `2026.12.2`, then `2027.1.1`. The month has no leading zero (`2027.1.1`, not `2027.01.1`), because VS Code requires semver versions and semver does not allow leading zeros.
+
+`npm run package` bumps the version in `package.json` and `package-lock.json` after the typecheck and tests pass, so each `.vsix` gets its own number. It uses your local date. `npm run version:next` shows the next version without changing anything. A version ending in `.0`, such as `2026.12.0`, means no build has been made yet that month.
+
+### Publishing
+
+The extension is published as `jeffzmartin.claude-commit-message` to the VS Code Marketplace and to Open VSX, which Cursor, Windsurf and VSCodium install from.
+
+1. One time only: create the `jeffzmartin` publisher at [marketplace.visualstudio.com/manage](https://marketplace.visualstudio.com/manage) and an Azure DevOps personal access token with the *Marketplace (Manage)* scope. On [open-vsx.org](https://open-vsx.org), sign in, sign the publisher agreement, create an access token, and run `npx ovsx create-namespace jeffzmartin -p <token>`.
+2. Run `npm run package` to build the `.vsix` for a new version.
+3. Run `VSCE_PAT=<marketplace token> OVSX_PAT=<open vsx token> npm run publish`. This publishes the `.vsix` you just built to both registries. Use `npm run publish:marketplace` or `npm run publish:openvsx` to publish to only one.
+
+Push the commit first: the Marketplace page loads README images from the GitHub repository.
+
+### Demo GIF
+
+The README's demo is `images/demo.gif`. To make it, record the Source Control view while you click the sparkle button and the message streams in (on macOS, press Cmd+Shift+5 and record a selected area). Then run:
+
+```sh
+npm run demo-gif -- ~/Desktop/recording.mov --from 1 --to 9
+```
+
+The command needs `ffmpeg`. It writes an 800px, 15 fps GIF; `--width` and `--fps` change those values. Push the GIF and uncomment the image line at the top of this README.

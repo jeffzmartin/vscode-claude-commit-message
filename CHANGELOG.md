@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Available on the VS Code Marketplace and on Open VSX (for Cursor, Windsurf and VSCodium), under the MIT license.
+- Removed the button inside the commit message box. VS Code shows that menu only to extensions it allowlists, so the button never appeared in a normal install, and VS Code logged an error at every startup. Use the sparkle button in the Source Control title bar.
+- Versions now use `yyyy.m.build` (for example `2026.12.1`). `npm run package` bumps the build number, which starts at 1 each month.
 - The model pickers list the models the Claude CLI offers your account, reloaded each time VS Code starts, instead of a fixed list with free text. If a saved model is no longer offered, the closest version of the same model is used (and saved in user settings).
 - Settings are grouped (Model, Message, Changes, Large changesets, Claude CLI) and ordered by how often they are changed, in the Settings editor and in the README.
 - The default model is now `haiku`, which writes messages noticeably faster. Set `claudeCommitMessage.model` to `sonnet` to go back.
