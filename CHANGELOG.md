@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2026.12.1
 
 - Available on the VS Code Marketplace and on Open VSX (for Cursor, Windsurf and VSCodium), under the MIT license.
 - Removed the button inside the commit message box. VS Code shows that menu only to extensions it allowlists, so the button never appeared in a normal install, and VS Code logged an error at every startup. Use the sparkle button in the Source Control title bar.
