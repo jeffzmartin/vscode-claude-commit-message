@@ -73,9 +73,9 @@ test('describeFailure classifies context, sign-in and rate-limit errors', () => 
 
 test('buildArgs adds --fallback-model only when it differs from the model', () => {
   const cli = new ClaudeCli({ binary: 'claude', safeMode: false, extraArgs: [], timeoutMs: 1000 });
-  const args = cli.buildArgs({ systemPrompt: '', prompt: '', model: 'opus', fallbackModel: 'sonnet' }, '/tmp/x');
+  const args = cli.buildArgs({ systemPrompt: '', model: 'opus', fallbackModel: 'sonnet' }, '/tmp/x');
   assert.deepEqual(args.slice(args.indexOf('--fallback-model'), args.indexOf('--fallback-model') + 2), ['--fallback-model', 'sonnet']);
-  const same = cli.buildArgs({ systemPrompt: '', prompt: '', model: 'opus', fallbackModel: 'opus' }, '/tmp/x');
+  const same = cli.buildArgs({ systemPrompt: '', model: 'opus', fallbackModel: 'opus' }, '/tmp/x');
   assert.ok(!same.includes('--fallback-model'));
 });
 
@@ -91,6 +91,7 @@ function fakeClaude(answer: (req: ClaudeRequest) => ClaudeResponse): { cli: Clau
       requests.push(req);
       return answer(req);
     },
+    prepare: () => ({ dispose() {} }),
   } as unknown as ClaudeCli;
   return { cli, requests };
 }

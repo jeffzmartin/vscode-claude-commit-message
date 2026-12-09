@@ -29,7 +29,7 @@ export function activate(context: vscode.ExtensionContext): void {
     output,
     command('generate', (arg?: unknown) => generate(context, arg)),
     command('generateWithModel', async (arg?: unknown) => {
-      const current = vscode.workspace.getConfiguration(SECTION, currentScope()).get<string>('model', 'sonnet') || 'sonnet';
+      const current = vscode.workspace.getConfiguration(SECTION, currentScope()).get<string>('model', 'haiku') || 'haiku';
       const model = await pickModel('model', current, 'Claude Commit: generate once with model (settings unchanged)');
       if (model) {
         await generate(context, arg, model);
@@ -83,7 +83,7 @@ function readSettings(scope?: vscode.Uri, modelOverride?: string): Settings {
   const c = vscode.workspace.getConfiguration(SECTION, scope);
   const untracked = c.get<'auto' | 'always' | 'never'>('includeUntracked', 'auto');
   const gitConfig = vscode.workspace.getConfiguration('git', scope);
-  const model = modelOverride?.trim() || c.get('model', 'sonnet').trim() || 'sonnet';
+  const model = modelOverride?.trim() || c.get('model', 'haiku').trim() || 'haiku';
   const windowTokens = contextWindowTokens(c.get<ContextWindow>('contextWindow', 'auto'), model, reportedWindow(model));
   // VS Code's smart commit includes untracked files only with these defaults.
   const smartCommitIncludesUntracked =
@@ -257,6 +257,7 @@ async function generate(context: vscode.ExtensionContext, arg: unknown, modelOve
   const abort = new AbortController();
   cts.token.onCancellationRequested(() => abort.abort());
   const initialValue = repo.inputBox.value;
+  const preview = new InputBoxPreview(repo.inputBox, initialValue);
   const userNotes = vscode.workspace.getConfiguration(SECTION, repo.rootUri).get('useInputBoxAsHint', true)
     ? userNotesFrom(initialValue, key)
     : undefined;
@@ -290,15 +291,17 @@ async function generate(context: vscode.ExtensionContext, arg: unknown, modelOve
             signal: abort.signal,
             log: logger,
             progress: (message) => progress.report({ message }),
+            onMessageText: (text) => preview.show(text),
           }),
         );
       },
     );
+    preview.stop();
     if (!result.message) {
       throw new Error('Claude returned an empty message.');
     }
     // Do not silently overwrite text the user typed while we were working.
-    if (repo.inputBox.value && repo.inputBox.value !== initialValue) {
+    if (repo.inputBox.value && preview.userEdited()) {
       const choice = await vscode.window.showInformationMessage(
         'The commit message box changed while Claude was working. Replace it?',
         'Replace',
@@ -329,6 +332,7 @@ async function generate(context: vscode.ExtensionContext, arg: unknown, modelOve
     );
     await bestEffort('Showing the Source Control view', () => vscode.commands.executeCommand('workbench.view.scm'));
   } catch (e) {
+    preview.restore();
     if (e instanceof CancelledError || abort.signal.aborted) {
       logger.info('Cancelled.');
       return;
@@ -344,8 +348,70 @@ async function generate(context: vscode.ExtensionContext, arg: unknown, modelOve
       output.show();
     }
   } finally {
+    preview.stop();
     running.delete(key);
     cts.dispose();
+  }
+}
+
+/**
+ * Shows the message in the commit box while it is being written. Updates are
+ * batched, and stop for good once the user types in the box, so their text is
+ * never overwritten.
+ */
+class InputBoxPreview {
+  private shown?: string;
+  private pending?: string;
+  private timer?: NodeJS.Timeout;
+  private stopped = false;
+
+  constructor(
+    private readonly box: { value: string },
+    private readonly initialValue: string,
+  ) {}
+
+  /** The box holds something other than its starting text or our preview. */
+  userEdited(): boolean {
+    const v = this.box.value;
+    return v !== this.initialValue && v !== this.shown;
+  }
+
+  show(text: string): void {
+    if (this.stopped || !text) {
+      return;
+    }
+    this.pending = text;
+    this.timer ??= setTimeout(() => this.flush(), 50);
+  }
+
+  /** No more updates; a pending one is dropped. */
+  stop(): void {
+    this.stopped = true;
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    this.pending = undefined;
+  }
+
+  /** After a failure or cancellation: put back the starting text if the box still shows a preview. */
+  restore(): void {
+    this.stop();
+    if (this.shown !== undefined && this.box.value === this.shown) {
+      this.box.value = this.initialValue;
+    }
+  }
+
+  private flush(): void {
+    this.timer = undefined;
+    if (this.stopped || this.pending === undefined) {
+      return;
+    }
+    if (this.userEdited()) {
+      this.stop();
+      return;
+    }
+    this.box.value = this.pending;
+    this.shown = this.pending;
+    this.pending = undefined;
   }
 }
 

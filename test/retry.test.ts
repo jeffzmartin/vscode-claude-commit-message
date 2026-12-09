@@ -51,6 +51,7 @@ function fakeClaude(reply: (req: ClaudeRequest, n: number) => ClaudeResponse) {
       calls.push(req);
       return reply(req, calls.length);
     },
+    prepare: () => ({ dispose() {} }),
   } as unknown as ClaudeCli;
   return { cli, calls };
 }

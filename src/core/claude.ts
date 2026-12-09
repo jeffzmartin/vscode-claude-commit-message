@@ -1,7 +1,8 @@
 import { ChildProcess, spawn } from 'child_process';
-import { existsSync, promises as fs, statSync } from 'fs';
+import { existsSync, promises as fs, mkdtempSync, statSync, writeFileSync } from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { StringDecoder } from 'string_decoder';
 import { CancelledError, Logger, throwIfAborted } from './types';
 
 export interface ClaudeRequest {
@@ -12,6 +13,28 @@ export interface ClaudeRequest {
   fallbackModel?: string;
   effort?: string;
   signal?: AbortSignal;
+  /** Called with the reply written so far (the whole text, not the new piece) each time more arrives. */
+  onText?: (textSoFar: string) => void;
+  /**
+   * A CLI process started ahead of time with `ClaudeCli.prepare`. It is used
+   * instead of starting a new one if it was prepared with the same system
+   * prompt and options and has not been used yet; otherwise it is ignored.
+   */
+  warm?: WarmCli;
+}
+
+/** Everything a CLI process is started with: the request without its prompt. */
+export interface CliSpec {
+  systemPrompt: string;
+  model?: string;
+  fallbackModel?: string;
+  effort?: string;
+}
+
+/** A CLI process started before its prompt is known. */
+export interface WarmCli {
+  /** Stops the process if no request used it. Safe to call more than once. */
+  dispose(): void;
 }
 
 export interface ClaudeResponse {
@@ -53,15 +76,22 @@ const OPTIONAL_FLAGS = new Set([
   '--safe-mode',
   '--disable-slash-commands',
   '--no-session-persistence',
+  '--include-partial-messages',
   '--effort',
   '--fallback-model',
 ]);
 const FLAGS_WITH_VALUE = new Set(['--effort', '--fallback-model']);
+/** How long a process may take to exit by itself after its reply before it is stopped. */
+const EXIT_GRACE_MS = 5000;
 
 /**
  * Runs the Claude Code CLI in print mode. The CLI handles authentication
  * itself (claude.ai sign-in from the CLI or Desktop app, or whatever the
  * user has configured), so this extension never touches credentials.
+ *
+ * The prompt goes in as a stream-json message rather than as plain stdin, so
+ * a process can be started before the prompt exists (see `prepare`) and does
+ * its startup work while it waits. Replies stream back as they are written.
  */
 export class ClaudeCli {
   private readonly unsupported = new Set<string>();
@@ -72,15 +102,38 @@ export class ClaudeCli {
     return this.opts.binary;
   }
 
+  /**
+   * Start a CLI process for a request whose prompt is not ready yet. Pass the
+   * result as `warm` in that request; dispose of it when done either way.
+   */
+  prepare(spec: CliSpec): WarmCli {
+    return this.start(spec);
+  }
+
   async run(req: ClaudeRequest): Promise<ClaudeResponse> {
-    for (let attempt = 0; attempt < OPTIONAL_FLAGS.size + 1; attempt++) {
+    let warm = this.claim(req);
+    for (let attempt = 0; attempt < OPTIONAL_FLAGS.size + 2; attempt++) {
+      if (req.signal?.aborted) {
+        warm?.dispose();
+        throw new CancelledError();
+      }
+      const proc = warm ?? this.start(req);
+      const reused = proc === warm;
+      warm = undefined;
       try {
-        return await this.runOnce(req);
+        return await proc.send(req, this.opts.timeoutMs);
       } catch (e) {
+        if (e instanceof CancelledError) {
+          throw e;
+        }
         const flag = e instanceof ClaudeError ? unknownOptionIn(e.details ?? '') : undefined;
         if (flag && OPTIONAL_FLAGS.has(flag) && !this.unsupported.has(flag)) {
           this.opts.log?.warn(`This Claude CLI does not support ${flag}; retrying without it.`);
           this.unsupported.add(flag);
+          continue;
+        }
+        if (reused && proc.exitedBeforeSend) {
+          this.opts.log?.warn('The Claude CLI started ahead of time had already exited; starting a new one.');
           continue;
         }
         throw e;
@@ -89,11 +142,17 @@ export class ClaudeCli {
     throw new ClaudeError('Claude CLI rejected its arguments.');
   }
 
-  buildArgs(req: ClaudeRequest, systemPromptFile: string): string[] {
+  buildArgs(req: CliSpec, systemPromptFile: string): string[] {
     const args = [
       '-p',
+      '--input-format',
+      'stream-json',
       '--output-format',
-      'json',
+      'stream-json',
+      // Required by the CLI for stream-json output in print mode.
+      '--verbose',
+      // Text arrives as it is written, not only in the final result.
+      '--include-partial-messages',
       // No tools: the model only reads the prompt and writes text.
       '--tools',
       '',
@@ -122,98 +181,267 @@ export class ClaudeCli {
     return stripFlags(args, this.unsupported);
   }
 
-  private async runOnce(req: ClaudeRequest): Promise<ClaudeResponse> {
-    throwIfAborted(req.signal);
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'claude-commit-'));
-    try {
-      const systemPromptFile = path.join(dir, 'system-prompt.txt');
-      await fs.writeFile(systemPromptFile, req.systemPrompt, { encoding: 'utf8', mode: 0o600 });
-      return await this.spawnCli(req, this.buildArgs(req, systemPromptFile));
-    } finally {
-      await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  private start(spec: CliSpec): CliProcess {
+    return new CliProcess(this, spec, this.unsupported.size, this.opts.binary, (file) => this.buildArgs(spec, file));
+  }
+
+  /** The request's prepared process, if this CLI started it for the same spec with today's flags and nothing has used it. */
+  private claim(req: ClaudeRequest): CliProcess | undefined {
+    const w = req.warm;
+    const fits =
+      w instanceof CliProcess &&
+      w.owner === this &&
+      w.flagsVersion === this.unsupported.size &&
+      w.spec.systemPrompt === req.systemPrompt &&
+      w.spec.model === req.model &&
+      w.spec.fallbackModel === req.fallbackModel &&
+      w.spec.effort === req.effort;
+    // A process that does not fit is left for its owner to dispose of.
+    return fits && w.claim() ? w : undefined;
+  }
+}
+
+interface StreamEvent {
+  type?: string;
+  parent_tool_use_id?: string | null;
+  event?: { type?: string; delta?: { type?: string; text?: unknown } };
+}
+
+/**
+ * One CLI process. It is spawned at once and waits for a single prompt,
+ * which `send` writes as a stream-json user message.
+ */
+class CliProcess implements WarmCli {
+  /** A request has taken this process. */
+  private claimed = false;
+  /** True if the process ended before a prompt was sent to it. */
+  exitedBeforeSend = false;
+  private readonly dir: string;
+  private readonly child: ChildProcess;
+  private spawnError?: NodeJS.ErrnoException;
+  private exited = false;
+  private exitCode: number | null = null;
+  private sent = false;
+  private readonly stderr: Buffer[] = [];
+  /** Recent stdout lines that were not JSON, for error details. */
+  private readonly noise: string[] = [];
+  private onEvent?: (ev: StreamEvent & ResultJson) => void;
+  private onExit?: () => void;
+
+  constructor(
+    readonly owner: ClaudeCli,
+    readonly spec: CliSpec,
+    readonly flagsVersion: number,
+    private readonly binary: string,
+    buildArgs: (systemPromptFile: string) => string[],
+  ) {
+    this.dir = mkdtempSync(path.join(os.tmpdir(), 'claude-commit-'));
+    const systemPromptFile = path.join(this.dir, 'system-prompt.txt');
+    writeFileSync(systemPromptFile, spec.systemPrompt, { encoding: 'utf8', mode: 0o600 });
+    const args = buildArgs(systemPromptFile);
+    const isScript = /\.(cmd|bat)$/i.test(binary);
+    this.child = spawn(isScript ? quoteForCmd(binary) : binary, isScript ? args.map(quoteForCmd) : args, {
+      // A neutral directory, so no project CLAUDE.md or settings are picked up.
+      cwd: os.tmpdir(),
+      env: claudeEnv(),
+      stdio: ['pipe', 'pipe', 'pipe'],
+      shell: isScript,
+      windowsHide: true,
+    });
+    const decoder = new StringDecoder('utf8');
+    let buffered = '';
+    this.child.stdout!.on('data', (d: Buffer) => {
+      buffered += decoder.write(d);
+      let nl: number;
+      while ((nl = buffered.indexOf('\n')) >= 0) {
+        this.line(buffered.slice(0, nl));
+        buffered = buffered.slice(nl + 1);
+      }
+    });
+    this.child.stderr!.on('data', (d: Buffer) => this.stderr.push(d));
+    this.child.stdin!.on('error', () => undefined); // The process may exit before reading everything.
+    this.child.on('error', (e: NodeJS.ErrnoException) => {
+      this.spawnError = e;
+      this.ended();
+    });
+    this.child.on('close', (code) => {
+      const tail = buffered + decoder.end();
+      if (tail.trim()) {
+        this.line(tail);
+      }
+      this.exitCode = code;
+      this.ended();
+    });
+  }
+
+  /** Mark the process as taken by a request; false if something already took it. */
+  claim(): boolean {
+    if (this.claimed) {
+      return false;
+    }
+    this.claimed = true;
+    return true;
+  }
+
+  dispose(): void {
+    if (!this.sent) {
+      this.stop();
     }
   }
 
-  private spawnCli(req: ClaudeRequest, args: string[]): Promise<ClaudeResponse> {
+  send(req: ClaudeRequest, timeoutMs: number): Promise<ClaudeResponse> {
+    this.claimed = true;
+    this.sent = true;
     const started = Date.now();
     return new Promise((resolve, reject) => {
-      const isScript = /\.(cmd|bat)$/i.test(this.opts.binary);
-      const child = spawn(isScript ? quoteForCmd(this.opts.binary) : this.opts.binary, isScript ? args.map(quoteForCmd) : args, {
-        // A neutral directory, so no project CLAUDE.md or settings are picked up.
-        cwd: os.tmpdir(),
-        env: claudeEnv(),
-        stdio: ['pipe', 'pipe', 'pipe'],
-        shell: isScript,
-        windowsHide: true,
-      });
-      const out: Buffer[] = [];
-      const err: Buffer[] = [];
-      let timedOut = false;
       let settled = false;
+      let text = '';
       const settle = (fn: () => void) => {
-        if (!settled) {
-          settled = true;
-          cleanup();
-          fn();
+        if (settled) {
+          return;
         }
+        settled = true;
+        clearTimeout(timer);
+        req.signal?.removeEventListener('abort', onAbort);
+        this.onEvent = undefined;
+        this.onExit = undefined;
+        fn();
       };
       // Stop the CLI and settle now, without waiting for 'close': a grandchild
       // process can keep the pipes open after the direct child is gone.
-      const stop = (error: Error) => {
-        killTree(child);
+      const fail = (error: Error) => {
+        this.stop();
         settle(() => reject(error));
       };
-      const onAbort = () => stop(new CancelledError());
-      const timer = setTimeout(() => {
-        timedOut = true;
-        stop(
-          new ClaudeError(
-            `Claude CLI timed out after ${Math.round(this.opts.timeoutMs / 1000)}s. ` +
-              'Raise claudeCommitMessage.timeoutSeconds if large changesets need longer.',
-            undefined,
-            'timeout',
+      const onAbort = () => fail(new CancelledError());
+      const timer = setTimeout(
+        () =>
+          fail(
+            new ClaudeError(
+              `Claude CLI timed out after ${Math.round(timeoutMs / 1000)}s. ` +
+                'Raise claudeCommitMessage.timeoutSeconds if large changesets need longer.',
+              undefined,
+              'timeout',
+            ),
           ),
-        );
-      }, this.opts.timeoutMs);
+        timeoutMs,
+      );
       req.signal?.addEventListener('abort', onAbort, { once: true });
-      function cleanup() {
-        clearTimeout(timer);
-        req.signal?.removeEventListener('abort', onAbort);
-      }
 
-      child.stdout.on('data', (d: Buffer) => out.push(d));
-      child.stderr.on('data', (d: Buffer) => err.push(d));
-      child.on('error', (e: NodeJS.ErrnoException) => {
-        settle(() => reject(
-          e.code === 'ENOENT'
-            ? new ClaudeError(`Claude CLI not found at ${this.opts.binary}.`, undefined, 'not-found')
-            : new ClaudeError(`Could not start Claude CLI: ${e.message}`),
-        ));
-      });
-      child.on('close', (code) => {
-        if (settled || timedOut) {
+      this.onEvent = (ev) => {
+        if (ev.type === 'stream_event') {
+          // Events from inside a tool call are not the reply.
+          if (ev.parent_tool_use_id) {
+            return;
+          }
+          const e = ev.event;
+          if (e?.type === 'message_start') {
+            text = ''; // A new reply, for example after switching to the fallback model.
+          } else if (e?.type === 'content_block_delta' && e.delta?.type === 'text_delta' && typeof e.delta.text === 'string') {
+            text += e.delta.text;
+            try {
+              req.onText?.(text);
+            } catch {
+              // A display problem must not fail the request.
+            }
+          }
+          return;
+        }
+        if (ev.type !== 'result') {
+          return;
+        }
+        this.finishInput();
+        if (!ev.is_error && typeof ev.result === 'string') {
+          const reply = ev.result;
+          settle(() => resolve({ text: reply, durationMs: Date.now() - started, ...usageOf(ev) }));
+          return;
+        }
+        const errors = Array.isArray(ev.errors) ? ev.errors.filter((x): x is string => typeof x === 'string') : [];
+        const detail = [ev.result, ...errors, this.stderrText()].filter(Boolean).join('\n') || 'no output';
+        const failure = describeFailure(detail, null);
+        settle(() => reject(new ClaudeError(failure.message, detail, failure.code)));
+      };
+      this.onExit = () => {
+        if (this.spawnError) {
+          const e = this.spawnError;
+          settle(() =>
+            reject(
+              e.code === 'ENOENT'
+                ? new ClaudeError(`Claude CLI not found at ${this.binary}.`, undefined, 'not-found')
+                : new ClaudeError(`Could not start Claude CLI: ${e.message}`),
+            ),
+          );
           return;
         }
         if (req.signal?.aborted) {
           settle(() => reject(new CancelledError()));
           return;
         }
-        const stdout = Buffer.concat(out).toString('utf8');
-        const stderr = Buffer.concat(err).toString('utf8').trim();
-        const parsed = parseResult(stdout);
-        if (parsed && !parsed.is_error && typeof parsed.result === 'string') {
-          const text = parsed.result;
-          settle(() => resolve({ text, durationMs: Date.now() - started, ...usageOf(parsed) }));
-          return;
-        }
-        const detail = [parsed?.result, stderr].filter(Boolean).join('\n') || stdout.trim();
-        const failure = describeFailure(detail, code);
+        const detail = [this.stderrText(), ...this.noise].filter(Boolean).join('\n');
+        const failure = describeFailure(detail, this.exitCode);
         settle(() => reject(new ClaudeError(failure.message, detail, failure.code)));
-      });
+      };
 
-      child.stdin.on('error', () => undefined); // The process may exit before reading everything.
-      child.stdin.end(req.prompt, 'utf8');
+      if (this.exited) {
+        this.exitedBeforeSend = true;
+        this.onExit();
+        return;
+      }
+      const message = { type: 'user', message: { role: 'user', content: req.prompt } };
+      this.child.stdin!.write(`${JSON.stringify(message)}\n`, 'utf8');
     });
+  }
+
+  private line(raw: string): void {
+    const line = raw.trim();
+    if (!line) {
+      return;
+    }
+    let ev: unknown;
+    try {
+      ev = JSON.parse(line);
+    } catch {
+      ev = undefined;
+    }
+    if (!ev || typeof ev !== 'object' || Array.isArray(ev)) {
+      this.noise.push(line.length > 1000 ? `${line.slice(0, 1000)}…` : line);
+      if (this.noise.length > 20) {
+        this.noise.shift();
+      }
+      return;
+    }
+    this.onEvent?.(ev as StreamEvent & ResultJson);
+  }
+
+  private ended(): void {
+    if (this.exited) {
+      return;
+    }
+    this.exited = true;
+    void fs.rm(this.dir, { recursive: true, force: true }).catch(() => undefined);
+    this.onExit?.();
+  }
+
+  /** The reply is in: close stdin so the CLI exits, and stop it if it lingers. */
+  private finishInput(): void {
+    this.child.stdin?.end();
+    setTimeout(() => {
+      if (!this.exited) {
+        this.stop();
+      }
+    }, EXIT_GRACE_MS).unref();
+  }
+
+  private stop(): void {
+    this.child.stdin?.end();
+    killTree(this.child);
+    if (this.spawnError || this.child.pid === undefined) {
+      this.ended();
+    }
+  }
+
+  private stderrText(): string {
+    return Buffer.concat(this.stderr).toString('utf8').trim();
   }
 }
 
@@ -228,6 +456,7 @@ interface ResultJson {
   type?: string;
   is_error?: boolean;
   result?: string;
+  errors?: unknown[];
   total_cost_usd?: number;
   usage?: UsageJson;
   modelUsage?: Record<string, unknown>;

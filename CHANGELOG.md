@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The default model is now `haiku`, which writes messages noticeably faster. Set `claudeCommitMessage.model` to `sonnet` to go back.
+- The message appears in the commit box while it is being written. If you type in the box meanwhile, the preview stops and your text is kept; if generation fails or is cancelled, the box gets its original text back.
+- The Claude CLI for the final message now starts while the changes are still being read, so its startup time no longer adds to the wait. The CLI is driven through `--input-format stream-json` / `--output-format stream-json`.
 - Preferred model picker: **Select Preferred Model** command and a status bar item that shows the model and opens a menu for model, batch model, fallback model, effort and context window.
 - **Generate Commit Message with Model...** writes one message with another model without changing settings.
 - New `fallbackModel` setting, passed to the CLI as `--fallback-model` for the final message.

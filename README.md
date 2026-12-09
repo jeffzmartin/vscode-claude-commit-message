@@ -17,7 +17,7 @@ If the commit box already has text, it is sent to Claude as notes about the chan
 
 ## Models and context window
 
-The status bar shows your preferred model (for example `sonnet · high`). Click it to change:
+The status bar shows your preferred model (for example `haiku · high`). Click it to change:
 
 - **Model**: the model that writes the message. Pick an alias (`sonnet`, `opus`, `haiku`, `fable`), which always means the latest version, a pinned id such as `claude-opus-5-5`, or type any name the Claude CLI accepts.
 - **Batch model**: the model that summarizes groups of files when a changeset is too large for one request.
@@ -58,7 +58,7 @@ The extension is built for changesets of any size, including thousands of files:
 - Lockfiles, minified files, source maps, binary files and files marked `linguist-generated` in `.gitattributes` are listed with their line counts, but their content is not sent.
 - Each file's diff is capped (`maxFileDiffChars`). If the total is still over `maxTotalDiffChars`, the budget is shared fairly: small diffs are kept whole and large ones are trimmed equally. If even that is too much, the largest changes keep their content and the smallest become line counts only.
 - With more than 250 files, the overview switches to per-directory totals plus the largest individual changes.
-- If everything fits in the single-request budget (from `contextWindow`, or `singlePassMaxChars` if set), one request writes the message (default model `sonnet`). Otherwise the files are split into groups along directory lines, each group is summarized in parallel (default model `haiku`, `concurrency` at a time), and the final message is written from the summaries.
+- If everything fits in the single-request budget (from `contextWindow`, or `singlePassMaxChars` if set), one request writes the message (default model `haiku`). Otherwise the files are split into groups along directory lines, each group is summarized in parallel (default model `haiku`, `concurrency` at a time), and the final message is written from the summaries. The message streams into the commit box as it is written, and the CLI that writes it is started while the changes are still being read.
 
 ## Message quality
 
@@ -75,7 +75,7 @@ Use `conventionalCommits`, `includeBody`, `language` and `customInstructions` to
 | Setting | Default | Purpose |
 | --- | --- | --- |
 | `claudeCommitMessage.claudePath` | (auto) | Path to the `claude` executable |
-| `claudeCommitMessage.model` | `sonnet` | Preferred model; writes the final message |
+| `claudeCommitMessage.model` | `haiku` | Preferred model; writes the final message |
 | `claudeCommitMessage.batchModel` | `haiku` | Model that summarizes file groups for large changesets |
 | `claudeCommitMessage.fallbackModel` | (none) | Model used when the preferred one is busy or unavailable |
 | `claudeCommitMessage.effort` | (CLI default) | `--effort` for the final message |

@@ -5,9 +5,9 @@ export interface ModelChoice {
 }
 
 export const MODEL_CHOICES: ModelChoice[] = [
-  { id: 'sonnet', description: 'Latest Sonnet: fast and capable (recommended)' },
+  { id: 'sonnet', description: 'Latest Sonnet: fast and capable' },
   { id: 'opus', description: 'Latest Opus: strongest everyday model' },
-  { id: 'haiku', description: 'Latest Haiku: fastest and cheapest' },
+  { id: 'haiku', description: 'Latest Haiku: fastest and cheapest (recommended)' },
   { id: 'fable', description: 'Latest Fable: most capable, slowest' },
   { id: 'claude-sonnet-5-5', description: 'Claude Sonnet 5.5 (pinned)' },
   { id: 'claude-opus-5-5', description: 'Claude Opus 5.5 (pinned)' },

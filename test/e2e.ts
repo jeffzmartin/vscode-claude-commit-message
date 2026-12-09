@@ -57,8 +57,23 @@ async function main() {
     r.git('add', 'src/webhooks.js');
     console.log('\n=== Small staged change ===');
     const t = Date.now();
-    const result = await generateCommitMessage({ git: new Git('git', r.dir), claude, settings: baseSettings, log });
+    let firstText: number | undefined;
+    let updates = 0;
+    const result = await generateCommitMessage({
+      git: new Git('git', r.dir),
+      claude,
+      settings: baseSettings,
+      log,
+      onMessageText: () => {
+        firstText ??= Date.now();
+        updates++;
+      },
+    });
     console.log(`--- ${result.strategy}, ${result.requests} request(s), ${((Date.now() - t) / 1000).toFixed(1)}s ---`);
+    if (!firstText || updates < 2) {
+      throw new Error(`Expected the message to stream in; got ${updates} update(s).`);
+    }
+    console.log(`  streamed in ${updates} update(s); first text after ${((firstText - t) / 1000).toFixed(1)}s`);
     console.log(result.message);
     rmSync(r.dir, { recursive: true, force: true });
   }

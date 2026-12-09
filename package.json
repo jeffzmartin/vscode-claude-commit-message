@@ -107,7 +107,7 @@
         },
         "claudeCommitMessage.model": {
           "type": "string",
-          "default": "sonnet",
+          "default": "haiku",
           "markdownDescription": "Preferred model for the final commit message. Accepts an alias (`sonnet`, `opus`, `haiku`, `fable`), which always means the latest version, or a full model id such as `claude-opus-5-5`. Change it quickly with **Claude Commit: Select Preferred Model** or the status bar item.",
           "scope": "resource"
         },

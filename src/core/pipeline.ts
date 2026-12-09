@@ -1,5 +1,5 @@
 import { collectChanges } from './changes';
-import { ClaudeCli, ClaudeError, ClaudeErrorCode, ClaudeResponse } from './claude';
+import { ClaudeCli, ClaudeError, ClaudeErrorCode, ClaudeResponse, CliSpec, WarmCli } from './claude';
 import { Git } from './git';
 import { estimateTokens, formatTokens } from './models';
 import {
@@ -24,6 +24,8 @@ export interface GenerateOptions {
   signal?: AbortSignal;
   log?: Logger;
   progress?: (message: string) => void;
+  /** Called with the commit message written so far while the final request streams it in. */
+  onMessageText?: (textSoFar: string) => void;
   /** Waits between retries; must reject when `signal` aborts. Tests replace it to avoid real waits. */
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
 }
@@ -87,6 +89,16 @@ export function isRetryable(e: unknown): boolean {
   return e instanceof ClaudeError && !(e.code !== undefined && NOT_RETRYABLE.has(e.code));
 }
 
+/** The process that writes the final message: known from the settings alone, before any change is read. */
+function finalSpec(settings: Settings): CliSpec {
+  return {
+    systemPrompt: finalSystemPrompt(settings),
+    model: settings.model,
+    effort: settings.effort || undefined,
+    fallbackModel: settings.fallbackModel || undefined,
+  };
+}
+
 export async function generateCommitMessage(opts: GenerateOptions): Promise<GenerateResult> {
   // An inner signal lets one failed request stop its siblings without
   // treating the failure as a user cancellation.
@@ -96,15 +108,26 @@ export async function generateCommitMessage(opts: GenerateOptions): Promise<Gene
   if (opts.signal?.aborted) {
     inner.abort();
   }
+  // Start the CLI for the final message now, so its startup overlaps with
+  // reading the changes (and, for large changesets, with the summaries).
+  let warm: WarmCli | undefined;
+  if (!inner.signal.aborted) {
+    try {
+      warm = opts.claude.prepare(finalSpec(opts.settings));
+    } catch (e) {
+      opts.log?.warn(`Could not start the Claude CLI ahead of time: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
   try {
-    return await generate(opts, inner);
+    return await generate(opts, inner, warm);
   } finally {
     opts.signal?.removeEventListener('abort', onOuterAbort);
     inner.abort();
+    warm?.dispose();
   }
 }
 
-async function generate(opts: GenerateOptions, inner: AbortController): Promise<GenerateResult> {
+async function generate(opts: GenerateOptions, inner: AbortController, warm: WarmCli | undefined): Promise<GenerateResult> {
   const { git, claude, settings, log } = opts;
   const signal = inner.signal;
   const progress = opts.progress ?? (() => undefined);
@@ -117,12 +140,23 @@ async function generate(opts: GenerateOptions, inner: AbortController): Promise<
     effort?: string;
     fallbackModel?: string;
     retries?: number;
+    warm?: WarmCli;
+    onText?: (textSoFar: string) => void;
   }
   const ask = async (systemPrompt: string, prompt: string, model: string, o: AskOptions = {}) => {
     for (let attempt = 0; ; attempt++) {
       const id = ++requests;
       try {
-        const r = await claude.run({ systemPrompt, prompt, model, effort: o.effort, fallbackModel: o.fallbackModel, signal });
+        const r = await claude.run({
+          systemPrompt,
+          prompt,
+          model,
+          effort: o.effort,
+          fallbackModel: o.fallbackModel,
+          signal,
+          warm: o.warm,
+          onText: o.onText,
+        });
         costUsd += r.costUsd ?? 0;
         inputTokens += r.inputTokens ?? 0;
         outputTokens += r.outputTokens ?? 0;
@@ -145,10 +179,15 @@ async function generate(opts: GenerateOptions, inner: AbortController): Promise<
       }
     }
   };
+  const spec = finalSpec(settings);
+  const onMessageText = opts.onMessageText;
   const finalOptions: AskOptions = {
-    effort: settings.effort || undefined,
-    fallbackModel: settings.fallbackModel || undefined,
+    effort: spec.effort,
+    fallbackModel: spec.fallbackModel,
     retries: FINAL_RETRIES,
+    // Used by the first attempt only; a retry or a mismatch starts a new process.
+    warm,
+    onText: onMessageText ? (text) => onMessageText(cleanMessage(text)) : undefined,
   };
   const finish = (raw: ClaudeResponse, strategy: GenerateResult['strategy']): GenerateResult => ({
     message: cleanMessage(raw.text),
@@ -184,7 +223,7 @@ async function generate(opts: GenerateOptions, inner: AbortController): Promise<
       `${withContent.length} with diff content, ${diffChars} diff chars; collected in ${Date.now() - started}ms`,
   );
 
-  const system = finalSystemPrompt(settings);
+  const system = spec.systemPrompt;
   const singlePrompt = finalUserPrompt({ context, overview, diffs: joinDiffs(withContent) });
   const singleChars = singlePrompt.length + system.length;
   log?.info(

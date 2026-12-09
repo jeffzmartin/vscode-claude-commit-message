@@ -162,7 +162,7 @@ async function selectContextWindow(): Promise<void> {
 /** One menu for all model-related settings, used by the status bar item. */
 export async function configure(): Promise<void> {
   const c = config();
-  const model = c.get<string>('model', 'sonnet') || 'sonnet';
+  const model = c.get<string>('model', 'haiku') || 'haiku';
   const windowSetting = c.get<ContextWindow>('contextWindow', 'auto');
   const items: (vscode.QuickPickItem & { run: () => Promise<void> })[] = [
     { label: '$(sparkle) Model', description: model, run: () => selectModel('model') },
@@ -211,7 +211,7 @@ export function createStatusBar(context: vscode.ExtensionContext): void {
       item.hide();
       return;
     }
-    const model = c.get<string>('model', 'sonnet') || 'sonnet';
+    const model = c.get<string>('model', 'haiku') || 'haiku';
     const effort = c.get<string>('effort', '');
     const windowSetting = c.get<ContextWindow>('contextWindow', 'auto');
     const window = windowFor(windowSetting, model);
