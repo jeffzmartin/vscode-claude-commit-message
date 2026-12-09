@@ -352,7 +352,7 @@ class CliProcess implements WarmCli {
           fail(
             new ClaudeError(
               `Claude CLI timed out after ${Math.round(timeoutMs / 1000)}s. ` +
-                'Raise claudeCommitMessage.timeoutSeconds if large changesets need longer.',
+                'Raise claudeGitCommitMessage.timeoutSeconds if large changesets need longer.',
               undefined,
               'timeout',
             ),
@@ -608,7 +608,7 @@ export function describeFailure(detail: string, code: number | null): { message:
   if (/prompt is too long|context (window|length)|too many (input )?tokens|exceeds? .*context|input length .* exceed/.test(d)) {
     return {
       message:
-        'The request was too large for the model\'s context window. Lower claudeCommitMessage.contextWindow or claudeCommitMessage.singlePassMaxChars.',
+        'The request was too large for the model\'s context window. Lower claudeGitCommitMessage.contextWindow or claudeGitCommitMessage.singlePassMaxChars.',
       code: 'context-too-long',
     };
   }
@@ -743,7 +743,7 @@ export interface LocatedBinary {
 export async function locateClaude(opts: LocateOptions = {}): Promise<LocatedBinary | undefined> {
   if (opts.configuredPath) {
     const p = expandHome(opts.configuredPath);
-    return isExecutable(p) ? { path: p, source: 'setting claudeCommitMessage.claudePath' } : undefined;
+    return isExecutable(p) ? { path: p, source: 'setting claudeGitCommitMessage.claudePath' } : undefined;
   }
 
   const names = process.platform === 'win32' ? ['claude.exe', 'claude.cmd'] : ['claude'];

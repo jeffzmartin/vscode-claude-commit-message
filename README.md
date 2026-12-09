@@ -1,4 +1,4 @@
-# Claude Commit Message
+# Claude Git Commit Message
 
 Claude writes your commit message with one click in the Source Control view.
 
@@ -12,8 +12,8 @@ Claude writes your commit message with one click in the Source Control view.
 
 ## Install
 
-- **VS Code:** [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=Ameva.claude-commit-message), or search for *Claude Commit Message* in the Extensions view.
-- **Cursor, Windsurf, VSCodium and other VS Code-based editors:** [Open VSX](https://open-vsx.org/extension/Ameva/claude-commit-message).
+- **VS Code:** [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=Ameva.claude-git-commit-message), or search for *Claude Git Commit Message* in the Extensions view.
+- **Cursor, Windsurf, VSCodium and other VS Code-based editors:** [Open VSX](https://open-vsx.org/extension/Ameva/claude-git-commit-message).
 
 You also need a Claude sign-in that the extension can use (see [Requirements](#requirements)).
 
@@ -26,7 +26,7 @@ You also need a Claude sign-in that the extension can use (see [Requirements](#r
 Which changes are described:
 
 - If anything is staged, only the staged changes.
-- If nothing is staged, all changes in the working tree, which is what VS Code commits in that case. Untracked files are included when `git.smartCommitChanges` is `all` (the VS Code default); see `claudeCommitMessage.includeUntracked`.
+- If nothing is staged, all changes in the working tree, which is what VS Code commits in that case. Untracked files are included when `git.smartCommitChanges` is `all` (the VS Code default); see `claudeGitCommitMessage.includeUntracked`.
 
 If the commit box already has text, it is sent to Claude as notes about the change ("fixes the login race on slow networks"), and the generated message replaces it. Click the button again while it runs to cancel.
 
@@ -40,7 +40,7 @@ The status bar shows your preferred model (for example `haiku · high`). Click i
 - **Effort**: `--effort` for the final message.
 - **Context window**: sets how much diff goes into one request (see below).
 
-Other ways to get there: **Claude Commit: Select Preferred Model**, **Claude Commit: Model, Effort and Context Window...**, or the **...** menu of the Source Control view. To try a different model for one commit without changing your settings, use **Generate Commit Message with Model...** from that menu.
+Other ways to get there: **Claude Git Commit: Select Preferred Model**, **Claude Git Commit: Model, Effort and Context Window...**, or the **...** menu of the Source Control view. To try a different model for one commit without changing your settings, use **Generate Commit Message with Model...** from that menu.
 
 The model list comes from the Claude CLI and is reloaded each time VS Code starts (the last list is kept, so the pickers work offline). If a saved model is no longer offered, the closest version of the same model is used: a retired `claude-opus-5-4` becomes `opus` (5.5) rather than `claude-opus-5` (5.0), a tie goes to the newer version, and a `[1m]` suffix is kept. User settings are updated to the new model; workspace and folder settings are mapped the same way when read but their files are not rewritten. **Show Log** lists the models offered and any setting that was moved.
 
@@ -48,7 +48,7 @@ All of these settings can be set per workspace or per folder, so each repository
 
 ### Context window
 
-`claudeCommitMessage.contextWindow` decides how large a single request may be. With the default `singlePassMaxChars` of `0`, the budget is about a fifth of the window: 150,000 characters for 200K tokens and 600,000 for 1M tokens (capped so a request stays under 200K tokens). A larger window means more changesets are sent whole in one request, which gives the best messages, instead of being summarized in groups first.
+`claudeGitCommitMessage.contextWindow` decides how large a single request may be. With the default `singlePassMaxChars` of `0`, the budget is about a fifth of the window: 150,000 characters for 200K tokens and 600,000 for 1M tokens (capped so a request stays under 200K tokens). A larger window means more changesets are sent whole in one request, which gives the best messages, instead of being summarized in groups first.
 
 - `auto` (default): the window the Claude CLI reports for the model. The extension learns it from the first request (or from **Check Claude CLI Setup**) and plans for 200K tokens until then. A model name ending in `[1m]`, such as `sonnet[1m]`, means 1M.
 - `200k` or `1m`: a fixed window, for example to keep requests small and fast.
@@ -65,7 +65,7 @@ One of the following, signed in to your Claude account:
 - the **Claude Code VS Code extension** (its bundled CLI is used), or
 - **Claude Desktop** with Claude Code (its bundled CLI is used; macOS layout verified).
 
-Run **Claude Commit: Check Claude CLI Setup** to confirm which CLI is found and that it is signed in. To use a specific binary, set `claudeCommitMessage.claudePath`.
+Run **Claude Git Commit: Check Claude CLI Setup** to confirm which CLI is found and that it is signed in. To use a specific binary, set `claudeGitCommitMessage.claudePath`.
 
 ## Large changesets
 
@@ -75,7 +75,7 @@ The extension is built for changesets of any size, including thousands of files:
 - Lockfiles, minified files, source maps, binary files and files marked `linguist-generated` in `.gitattributes` are listed with their line counts, but their content is not sent.
 - Each file's diff is capped (`maxFileDiffChars`). If the total is still over `maxTotalDiffChars`, the budget is shared fairly: small diffs are kept whole and large ones are trimmed equally. If even that is too much, the largest changes keep their content and the smallest become line counts only.
 - With more than 250 files, the overview switches to per-directory totals plus the largest individual changes.
-- If everything fits in the single-request budget (from `contextWindow`, or `singlePassMaxChars` if set), one request writes the message (default model `haiku`). Otherwise the files are split into groups along directory lines, each group is summarized in parallel (default model `haiku`, `concurrency` at a time), and the final message is written from the summaries. The message streams into the commit box as it is written, and the CLI that writes it is started while the changes are still being read.
+- If everything fits in the single-request budget (from `contextWindow`, or `singlePassMaxChars` if set), one request writes the message (default model `haiku`). Otherwise the files are split into as few groups of equal size as `chunkMaxChars` allows, along directory lines, and the groups are summarized in parallel (default model `haiku`, `concurrency` at a time), and the final message is written from the summaries. The message streams into the commit box as it is written, and the CLI that writes it is started while the changes are still being read.
 
 ## Message quality
 
@@ -95,51 +95,51 @@ The settings are grouped in the same order in the Settings editor.
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| `claudeCommitMessage.model` | `haiku` | Preferred model; writes the final message |
-| `claudeCommitMessage.effort` | (CLI default) | `--effort` for the final message |
-| `claudeCommitMessage.contextWindow` | `auto` | `auto` (reported by the CLI), `200k` or `1m` |
-| `claudeCommitMessage.fallbackModel` | (none) | Model used when the preferred one is busy or unavailable |
-| `claudeCommitMessage.batchModel` | `haiku` | Model that summarizes file groups for large changesets |
-| `claudeCommitMessage.showModelInStatusBar` | `true` | Show the model in the status bar |
+| `claudeGitCommitMessage.model` | `haiku` | Preferred model; writes the final message |
+| `claudeGitCommitMessage.effort` | (CLI default) | `--effort` for the final message |
+| `claudeGitCommitMessage.contextWindow` | `auto` | `auto` (reported by the CLI), `200k` or `1m` |
+| `claudeGitCommitMessage.fallbackModel` | (none) | Model used when the preferred one is busy or unavailable |
+| `claudeGitCommitMessage.batchModel` | `haiku` | Model that summarizes file groups for large changesets |
+| `claudeGitCommitMessage.showModelInStatusBar` | `true` | Show the model in the status bar |
 
 **Message**
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| `claudeCommitMessage.conventionalCommits` | `auto` | `auto` follows recent commits; `always` or `never` |
-| `claudeCommitMessage.includeBody` | `auto` | `auto`, `always` or `never` |
-| `claudeCommitMessage.subjectMaxLength` | `72` | Subject line limit |
-| `claudeCommitMessage.language` | (English) | Language of the message |
-| `claudeCommitMessage.customInstructions` | | Extra prompt instructions |
-| `claudeCommitMessage.useInputBoxAsHint` | `true` | Send existing commit box text as notes |
-| `claudeCommitMessage.recentCommitCount` | `10` | Commit subjects used as style examples |
+| `claudeGitCommitMessage.conventionalCommits` | `auto` | `auto` follows recent commits; `always` or `never` |
+| `claudeGitCommitMessage.includeBody` | `auto` | `auto`, `always` or `never` |
+| `claudeGitCommitMessage.subjectMaxLength` | `72` | Subject line limit |
+| `claudeGitCommitMessage.language` | (English) | Language of the message |
+| `claudeGitCommitMessage.customInstructions` | | Extra prompt instructions |
+| `claudeGitCommitMessage.useInputBoxAsHint` | `true` | Send existing commit box text as notes |
+| `claudeGitCommitMessage.recentCommitCount` | `10` | Commit subjects used as style examples |
 
 **Changes**
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| `claudeCommitMessage.includeUntracked` | `auto` | Include untracked files when nothing is staged |
-| `claudeCommitMessage.excludeContentPatterns` | lockfiles, `*.min.js`, … | Files listed without content |
-| `claudeCommitMessage.contextLines` | `3` | Context lines per hunk |
+| `claudeGitCommitMessage.includeUntracked` | `auto` | Include untracked files when nothing is staged |
+| `claudeGitCommitMessage.excludeContentPatterns` | lockfiles, `*.min.js`, … | Files listed without content |
+| `claudeGitCommitMessage.contextLines` | `3` | Context lines per hunk |
 
 **Large changesets**
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| `claudeCommitMessage.singlePassMaxChars` | `0` (from context window) | Upper size for a single request |
-| `claudeCommitMessage.chunkMaxChars` | `80000` | Diff size per group for large changesets |
-| `claudeCommitMessage.concurrency` | `4` | Parallel group summaries |
-| `claudeCommitMessage.maxFileDiffChars` | `16000` | Per-file diff cap |
-| `claudeCommitMessage.maxTotalDiffChars` | `800000` | Total diff budget |
+| `claudeGitCommitMessage.singlePassMaxChars` | `0` (from context window) | Upper size for a single request |
+| `claudeGitCommitMessage.chunkMaxChars` | `150000` | Diff size per group for large changesets |
+| `claudeGitCommitMessage.concurrency` | `8` | Parallel group summaries |
+| `claudeGitCommitMessage.maxFileDiffChars` | `16000` | Per-file diff cap |
+| `claudeGitCommitMessage.maxTotalDiffChars` | `800000` | Total diff budget |
 
 **Claude CLI**
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| `claudeCommitMessage.claudePath` | (auto) | Path to the `claude` executable |
-| `claudeCommitMessage.safeMode` | `true` | Run the CLI with `--safe-mode` (ignores your CLAUDE.md, hooks, plugins). Turn off if your sign-in depends on `~/.claude/settings.json`, such as Bedrock or Vertex settings |
-| `claudeCommitMessage.timeoutSeconds` | `180` | Timeout per CLI call |
-| `claudeCommitMessage.extraArgs` | `[]` | Extra CLI arguments |
+| `claudeGitCommitMessage.claudePath` | (auto) | Path to the `claude` executable |
+| `claudeGitCommitMessage.safeMode` | `true` | Run the CLI with `--safe-mode` (ignores your CLAUDE.md, hooks, plugins). Turn off if your sign-in depends on `~/.claude/settings.json`, such as Bedrock or Vertex settings |
+| `claudeGitCommitMessage.timeoutSeconds` | `180` | Timeout per CLI call |
+| `claudeGitCommitMessage.extraArgs` | `[]` | Extra CLI arguments |
 
 ## How it calls Claude
 
@@ -153,7 +153,7 @@ claude -p --output-format json --tools "" --strict-mcp-config --no-session-persi
 
 The CLI runs in your temp folder, with no tools and no MCP servers. The diff goes in on stdin, and the CLI's own authentication is used: claude.ai sign-in from the CLI or Desktop app, `ANTHROPIC_API_KEY`, or a configured cloud provider. Your code is sent to Claude the same way as when you use Claude Code. Requests count against your Claude plan's usage.
 
-**Show Log** (Command Palette: *Claude Commit: Show Log*) lists the CLI used, the strategy, and the size and timing of each request.
+**Show Log** (Command Palette: *Claude Git Commit: Show Log*) lists the CLI used, the strategy, and the size and timing of each request.
 
 ## Build from source
 
@@ -162,7 +162,7 @@ npm install
 npm test          # unit tests + git integration tests
 npm run e2e       # optional: live run against your Claude CLI
 npm run package   # typecheck, test, bump the version, bundle, and build the .vsix
-code --install-extension claude-commit-message-2026.12.1.vsix   # use the version just built
+code --install-extension claude-git-commit-message-2026.12.1.vsix   # use the version just built
 ```
 
 ### Versioning
@@ -173,7 +173,7 @@ Versions are `yyyy.m.build`: the year, the month, and a build number that starts
 
 ### Publishing
 
-The extension is published as `Ameva.claude-commit-message` to the VS Code Marketplace and to Open VSX, which Cursor, Windsurf and VSCodium install from.
+The extension is published as `Ameva.claude-git-commit-message` to the VS Code Marketplace and to Open VSX, which Cursor, Windsurf and VSCodium install from.
 
 1. One time only, set up both registries:
    - **Marketplace:** sign in with a Microsoft account and create the `Ameva` publisher at [marketplace.visualstudio.com/manage](https://marketplace.visualstudio.com/manage). Then, in [Azure DevOps](https://dev.azure.com) (create an organization if you have none), open *User settings → Personal access tokens* and create a token with *Organization* set to *All accessible organizations* and the *Marketplace (Manage)* scope.

@@ -339,11 +339,17 @@ function joinDiffs(files: FileChange[]): string {
 }
 
 /**
- * Pack files into groups of at most `maxChars` diff characters. Files arrive
- * sorted by path, so related files stay together; a new group also starts at
- * a directory boundary once the current group is reasonably full.
+ * Pack files into as few groups as `maxChars` diff characters each allows,
+ * evenly sized. A summary takes about as long to write whatever its group's
+ * size, and the groups run in parallel, so few groups of equal size finish
+ * soonest. Files arrive sorted by path, so related files stay together; a
+ * group also ends at a directory boundary once it is nearly at its share.
  */
 export function makeChunks(files: FileChange[], maxChars: number): FileChange[][] {
+  let remaining = files.reduce((s, f) => s + f.patch.length, 0);
+  let groupsLeft = Math.max(1, Math.ceil(remaining / maxChars));
+  // Recomputed after each group, so one that ends early gives its share to the rest.
+  let target = remaining / groupsLeft;
   const chunks: FileChange[][] = [];
   let current: FileChange[] = [];
   let size = 0;
@@ -352,9 +358,14 @@ export function makeChunks(files: FileChange[], maxChars: number): FileChange[][
     const len = f.patch.length;
     const dir = topDirs(f.path);
     const full = size + len > maxChars;
-    const niceBreak = size > maxChars * 0.6 && dir !== currentDir;
-    if (current.length > 0 && (full || niceBreak)) {
+    // Stop here if the group is nearer its share without this file than with it.
+    const atShare = size + len / 2 > target;
+    const niceBreak = size > target * 0.9 && dir !== currentDir;
+    if (current.length > 0 && (full || atShare || niceBreak)) {
       chunks.push(current);
+      remaining -= size;
+      groupsLeft = Math.max(1, groupsLeft - 1);
+      target = remaining / groupsLeft;
       current = [];
       size = 0;
     }

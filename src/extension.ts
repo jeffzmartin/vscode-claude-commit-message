@@ -26,13 +26,13 @@ const running = new Map<string, vscode.CancellationTokenSource>();
 const lastGenerated = new Map<string, string>();
 
 export function activate(context: vscode.ExtensionContext): void {
-  output = vscode.window.createOutputChannel('Claude Commit Message', { log: true });
+  output = vscode.window.createOutputChannel('Claude Git Commit Message', { log: true });
   context.subscriptions.push(
     output,
     command('generate', (arg?: unknown) => generate(context, arg)),
     command('generateWithModel', async (arg?: unknown) => {
       const current = modelSetting(vscode.workspace.getConfiguration(SECTION, currentScope()), 'model');
-      const model = await pickModel('model', current, 'Claude Commit: generate once with model (settings unchanged)');
+      const model = await pickModel('model', current, 'Claude Git Commit: generate once with model (settings unchanged)');
       if (model) {
         await generate(context, arg, model);
       }
@@ -91,7 +91,7 @@ async function loadModelList(context: vscode.ExtensionContext): Promise<void> {
     logger.info(`The Claude CLI offers ${models.length} models: ${models.map((m) => m.id).join(', ')}`);
     for (const change of await setOfferedModels(models)) {
       logger.info(change);
-      vscode.window.setStatusBarMessage(`$(sparkle) Claude Commit: ${change}`, 8000);
+      vscode.window.setStatusBarMessage(`$(sparkle) Claude Git Commit: ${change}`, 8000);
     }
   } catch (e) {
     logFailure('Could not load the model list from the Claude CLI; keeping the last one', e);
@@ -140,10 +140,10 @@ function readSettings(scope?: vscode.Uri, modelOverride?: string): Settings {
     includeUntracked: untracked === 'always' || (untracked === 'auto' && smartCommitIncludesUntracked),
     excludeContentPatterns: c.get<string[]>('excludeContentPatterns', []),
     singlePassMaxChars: singlePassBudget(c.get('singlePassMaxChars', 0), windowTokens),
-    chunkMaxChars: c.get('chunkMaxChars', 80000),
+    chunkMaxChars: c.get('chunkMaxChars', 150000),
     maxFileDiffChars: c.get('maxFileDiffChars', 16000),
     maxTotalDiffChars: c.get('maxTotalDiffChars', 800000),
-    concurrency: c.get('concurrency', 4),
+    concurrency: c.get('concurrency', 8),
     contextLines: c.get('contextLines', 3),
     recentCommitCount: c.get('recentCommitCount', 10),
     timeoutSeconds: c.get('timeoutSeconds', 180),
@@ -241,8 +241,8 @@ async function makeClaude(context: vscode.ExtensionContext, settings: Settings):
   if (!located) {
     const configured = vscode.workspace.getConfiguration(SECTION).get<string>('claudePath', '').trim();
     const message = configured
-      ? `Claude CLI not found at "${configured}" (setting claudeCommitMessage.claudePath).`
-      : 'Claude CLI not found. Install Claude Code (https://claude.com/claude-code) or Claude Desktop and sign in, or set claudeCommitMessage.claudePath.';
+      ? `Claude CLI not found at "${configured}" (setting claudeGitCommitMessage.claudePath).`
+      : 'Claude CLI not found. Install Claude Code (https://claude.com/claude-code) or Claude Desktop and sign in, or set claudeGitCommitMessage.claudePath.';
     logger.error(message);
     const choice = await vscode.window.showErrorMessage(message, 'Open Settings');
     if (choice) {
@@ -512,7 +512,7 @@ function command(name: string, handler: (...args: any[]) => unknown): vscode.Dis
         return undefined;
       }
       logFailure(`Command ${id} failed`, e);
-      const choice = await vscode.window.showErrorMessage(`Claude Commit: ${errorText(e)}`, 'Show Log');
+      const choice = await vscode.window.showErrorMessage(`Claude Git Commit: ${errorText(e)}`, 'Show Log');
       if (choice) {
         output.show();
       }

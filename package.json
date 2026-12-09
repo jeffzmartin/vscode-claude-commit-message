@@ -1,6 +1,6 @@
 {
-  "name": "claude-commit-message",
-  "displayName": "Claude Commit Message",
+  "name": "claude-git-commit-message",
+  "displayName": "Claude Git Commit Message",
   "description": "No API key: uses your Claude subscription. Writes git commit messages for changesets of any size, in your repository's own commit style.",
   "version": "2026.12.1",
   "publisher": "Ameva",
@@ -67,52 +67,52 @@
   "contributes": {
     "commands": [
       {
-        "command": "claudeCommitMessage.generate",
+        "command": "claudeGitCommitMessage.generate",
         "title": "Generate Commit Message with Claude",
-        "category": "Claude Commit",
+        "category": "Claude Git Commit",
         "icon": "$(sparkle)"
       },
       {
-        "command": "claudeCommitMessage.generateWithModel",
+        "command": "claudeGitCommitMessage.generateWithModel",
         "title": "Generate Commit Message with Model...",
-        "category": "Claude Commit",
+        "category": "Claude Git Commit",
         "icon": "$(sparkle)"
       },
       {
-        "command": "claudeCommitMessage.selectModel",
+        "command": "claudeGitCommitMessage.selectModel",
         "title": "Select Preferred Model",
-        "category": "Claude Commit"
+        "category": "Claude Git Commit"
       },
       {
-        "command": "claudeCommitMessage.configure",
+        "command": "claudeGitCommitMessage.configure",
         "title": "Model, Effort and Context Window...",
-        "category": "Claude Commit"
+        "category": "Claude Git Commit"
       },
       {
-        "command": "claudeCommitMessage.checkSetup",
+        "command": "claudeGitCommitMessage.checkSetup",
         "title": "Check Claude CLI Setup",
-        "category": "Claude Commit"
+        "category": "Claude Git Commit"
       },
       {
-        "command": "claudeCommitMessage.showLog",
+        "command": "claudeGitCommitMessage.showLog",
         "title": "Show Log",
-        "category": "Claude Commit"
+        "category": "Claude Git Commit"
       }
     ],
     "menus": {
       "scm/title": [
         {
-          "command": "claudeCommitMessage.generate",
+          "command": "claudeGitCommitMessage.generate",
           "when": "scmProvider == git",
           "group": "navigation@-1"
         },
         {
-          "command": "claudeCommitMessage.generateWithModel",
+          "command": "claudeGitCommitMessage.generateWithModel",
           "when": "scmProvider == git",
           "group": "claude@1"
         },
         {
-          "command": "claudeCommitMessage.configure",
+          "command": "claudeGitCommitMessage.configure",
           "when": "scmProvider == git",
           "group": "claude@2"
         }
@@ -120,18 +120,18 @@
     },
     "configuration": [
       {
-        "id": "claudeCommitMessage.model",
+        "id": "claudeGitCommitMessage.model",
         "title": "Model",
         "order": 1,
         "properties": {
-          "claudeCommitMessage.model": {
+          "claudeGitCommitMessage.model": {
             "order": 1,
             "type": "string",
             "default": "haiku",
-            "markdownDescription": "Preferred model for the final commit message. Pick it from the list with **Claude Commit: Select Preferred Model** or the status bar item: the list is what the Claude CLI offers your account, reloaded each time VS Code starts. If a saved model is no longer offered, the closest version of the same model is used instead (and saved, for user settings). An alias (`haiku`, `sonnet`, `opus`, `fable`) always means the latest version.",
+            "markdownDescription": "Preferred model for the final commit message. Pick it from the list with **Claude Git Commit: Select Preferred Model** or the status bar item: the list is what the Claude CLI offers your account, reloaded each time VS Code starts. If a saved model is no longer offered, the closest version of the same model is used instead (and saved, for user settings). An alias (`haiku`, `sonnet`, `opus`, `fable`) always means the latest version.",
             "scope": "resource"
           },
-          "claudeCommitMessage.effort": {
+          "claudeGitCommitMessage.effort": {
             "order": 2,
             "type": "string",
             "enum": [
@@ -146,7 +146,7 @@
             "markdownDescription": "Optional `--effort` level for the final message. Empty uses the CLI default.",
             "scope": "resource"
           },
-          "claudeCommitMessage.contextWindow": {
+          "claudeGitCommitMessage.contextWindow": {
             "order": 3,
             "type": "string",
             "enum": [
@@ -161,23 +161,23 @@
             ],
             "default": "auto",
             "scope": "resource",
-            "markdownDescription": "Context window to plan for. It sets how much diff goes into one request (see `#claudeCommitMessage.singlePassMaxChars#`). If a request turns out too large anyway, the changeset is summarized in groups instead."
+            "markdownDescription": "Context window to plan for. It sets how much diff goes into one request (see `#claudeGitCommitMessage.singlePassMaxChars#`). If a request turns out too large anyway, the changeset is summarized in groups instead."
           },
-          "claudeCommitMessage.fallbackModel": {
+          "claudeGitCommitMessage.fallbackModel": {
             "order": 4,
             "type": "string",
             "default": "",
             "scope": "resource",
-            "markdownDescription": "Model the CLI switches to when the preferred model is busy, overloaded or unavailable (`--fallback-model`). Empty for none. Ignored when it is the same as `#claudeCommitMessage.model#`."
+            "markdownDescription": "Model the CLI switches to when the preferred model is busy, overloaded or unavailable (`--fallback-model`). Empty for none. Ignored when it is the same as `#claudeGitCommitMessage.model#`."
           },
-          "claudeCommitMessage.batchModel": {
+          "claudeGitCommitMessage.batchModel": {
             "order": 5,
             "type": "string",
             "default": "haiku",
-            "markdownDescription": "Model used to summarize file groups when the changeset is too large for a single request. Chosen from the same list as `#claudeCommitMessage.model#`.",
+            "markdownDescription": "Model used to summarize file groups when the changeset is too large for a single request. Chosen from the same list as `#claudeGitCommitMessage.model#`.",
             "scope": "resource"
           },
-          "claudeCommitMessage.showModelInStatusBar": {
+          "claudeGitCommitMessage.showModelInStatusBar": {
             "order": 6,
             "type": "boolean",
             "default": true,
@@ -186,11 +186,11 @@
         }
       },
       {
-        "id": "claudeCommitMessage.message",
+        "id": "claudeGitCommitMessage.message",
         "title": "Message",
         "order": 2,
         "properties": {
-          "claudeCommitMessage.conventionalCommits": {
+          "claudeGitCommitMessage.conventionalCommits": {
             "order": 7,
             "type": "string",
             "enum": [
@@ -206,7 +206,7 @@
             "default": "auto",
             "description": "Whether to use the Conventional Commits format."
           },
-          "claudeCommitMessage.includeBody": {
+          "claudeGitCommitMessage.includeBody": {
             "order": 8,
             "type": "string",
             "enum": [
@@ -222,7 +222,7 @@
             "default": "auto",
             "description": "Whether the commit message includes a body under the subject line."
           },
-          "claudeCommitMessage.subjectMaxLength": {
+          "claudeGitCommitMessage.subjectMaxLength": {
             "order": 9,
             "type": "number",
             "default": 72,
@@ -230,26 +230,26 @@
             "maximum": 120,
             "description": "Maximum length of the subject line."
           },
-          "claudeCommitMessage.language": {
+          "claudeGitCommitMessage.language": {
             "order": 10,
             "type": "string",
             "default": "",
             "description": "Language to write the commit message in (for example \"English\" or \"German\"). Empty means English."
           },
-          "claudeCommitMessage.customInstructions": {
+          "claudeGitCommitMessage.customInstructions": {
             "order": 11,
             "type": "string",
             "default": "",
             "editPresentation": "multilineText",
             "description": "Extra instructions added to the prompt, for example team conventions."
           },
-          "claudeCommitMessage.useInputBoxAsHint": {
+          "claudeGitCommitMessage.useInputBoxAsHint": {
             "order": 12,
             "type": "boolean",
             "default": true,
             "description": "If the commit message box already has text, send it to Claude as notes about the change. The generated message replaces it."
           },
-          "claudeCommitMessage.recentCommitCount": {
+          "claudeGitCommitMessage.recentCommitCount": {
             "order": 13,
             "type": "number",
             "default": 10,
@@ -260,11 +260,11 @@
         }
       },
       {
-        "id": "claudeCommitMessage.changes",
+        "id": "claudeGitCommitMessage.changes",
         "title": "Changes",
         "order": 3,
         "properties": {
-          "claudeCommitMessage.includeUntracked": {
+          "claudeGitCommitMessage.includeUntracked": {
             "order": 14,
             "type": "string",
             "enum": [
@@ -280,7 +280,7 @@
             "default": "auto",
             "description": "When nothing is staged, whether untracked files count as changes."
           },
-          "claudeCommitMessage.excludeContentPatterns": {
+          "claudeGitCommitMessage.excludeContentPatterns": {
             "order": 15,
             "type": "array",
             "items": {
@@ -307,7 +307,7 @@
             ],
             "markdownDescription": "Glob patterns for files whose diff content is not sent (they still appear in the file list with line counts). A pattern without `/` matches the file name anywhere. Files marked `linguist-generated` in `.gitattributes` and binary files are always excluded."
           },
-          "claudeCommitMessage.contextLines": {
+          "claudeGitCommitMessage.contextLines": {
             "order": 16,
             "type": "number",
             "default": 3,
@@ -318,41 +318,41 @@
         }
       },
       {
-        "id": "claudeCommitMessage.large-changesets",
+        "id": "claudeGitCommitMessage.large-changesets",
         "title": "Large Changesets",
         "order": 4,
         "properties": {
-          "claudeCommitMessage.singlePassMaxChars": {
+          "claudeGitCommitMessage.singlePassMaxChars": {
             "order": 17,
             "type": "number",
             "default": 0,
             "minimum": 0,
-            "markdownDescription": "If the overview plus all diffs fit within this many characters, a single request writes the message. Larger changesets are summarized in groups first. `0` (default) derives it from `#claudeCommitMessage.contextWindow#`: 150,000 for 200K tokens, 600,000 for 1M tokens (capped so a request stays under 200K tokens).",
+            "markdownDescription": "If the overview plus all diffs fit within this many characters, a single request writes the message. Larger changesets are summarized in groups first. `0` (default) derives it from `#claudeGitCommitMessage.contextWindow#`: 150,000 for 200K tokens, 600,000 for 1M tokens (capped so a request stays under 200K tokens).",
             "scope": "resource"
           },
-          "claudeCommitMessage.chunkMaxChars": {
+          "claudeGitCommitMessage.chunkMaxChars": {
             "order": 18,
             "type": "number",
-            "default": 80000,
+            "default": 150000,
             "minimum": 5000,
-            "description": "Maximum characters of diff in each chunk-summary request (large changesets only)."
+            "markdownDescription": "Maximum characters of diff in each group summary (large changesets only). Files are split into as few groups as this allows, of equal size. A summary takes about as long to write whatever the group's size, so larger groups finish sooner. Never more than the single-request budget (`#claudeGitCommitMessage.singlePassMaxChars#`)."
           },
-          "claudeCommitMessage.concurrency": {
+          "claudeGitCommitMessage.concurrency": {
             "order": 19,
             "type": "number",
-            "default": 4,
+            "default": 8,
             "minimum": 1,
             "maximum": 16,
-            "description": "Maximum chunk-summary requests run at the same time."
+            "description": "Maximum group summaries run at the same time. With the default group size, 8 covers the default total diff budget in one round."
           },
-          "claudeCommitMessage.maxFileDiffChars": {
+          "claudeGitCommitMessage.maxFileDiffChars": {
             "order": 20,
             "type": "number",
             "default": 16000,
             "minimum": 500,
             "description": "Maximum diff characters kept for any single file. Longer diffs are truncated."
           },
-          "claudeCommitMessage.maxTotalDiffChars": {
+          "claudeGitCommitMessage.maxTotalDiffChars": {
             "order": 21,
             "type": "number",
             "default": 800000,
@@ -362,31 +362,31 @@
         }
       },
       {
-        "id": "claudeCommitMessage.claude-cli",
+        "id": "claudeGitCommitMessage.claude-cli",
         "title": "Claude CLI",
         "order": 5,
         "properties": {
-          "claudeCommitMessage.claudePath": {
+          "claudeGitCommitMessage.claudePath": {
             "order": 22,
             "type": "string",
             "default": "",
             "scope": "machine",
             "markdownDescription": "Absolute path to the `claude` executable. Leave empty to auto-detect (PATH, common install locations, the Claude Code VS Code extension, then the Claude Desktop app). User settings only: a workspace cannot set this, so a cloned repository cannot choose what program runs."
           },
-          "claudeCommitMessage.safeMode": {
+          "claudeGitCommitMessage.safeMode": {
             "order": 23,
             "type": "boolean",
             "default": true,
             "markdownDescription": "Run the CLI with `--safe-mode`, which skips your CLAUDE.md, hooks, plugins and other customizations. Your sign-in still applies. Faster and more predictable; turn off if your Claude setup needs settings from `~/.claude/settings.json` (for example a custom provider)."
           },
-          "claudeCommitMessage.timeoutSeconds": {
+          "claudeGitCommitMessage.timeoutSeconds": {
             "order": 24,
             "type": "number",
             "default": 180,
             "minimum": 10,
             "description": "Timeout for each Claude CLI call."
           },
-          "claudeCommitMessage.extraArgs": {
+          "claudeGitCommitMessage.extraArgs": {
             "order": 25,
             "type": "array",
             "items": {

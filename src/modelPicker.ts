@@ -11,7 +11,7 @@ import {
 } from './core/models';
 import type { API } from './gitApi';
 
-export const SECTION = 'claudeCommitMessage';
+export const SECTION = 'claudeGitCommitMessage';
 
 /** The workspace folder settings apply to: the active editor's, else the first. */
 export function currentScope(): vscode.Uri | undefined {
@@ -156,7 +156,7 @@ export async function pickModel(setting: ModelSetting, current: string, title?: 
   }
 
   const pick = await vscode.window.showQuickPick(items, {
-    title: title ?? `Claude Commit: ${MODEL_SETTING_LABEL[setting]}`,
+    title: title ?? `Claude Git Commit: ${MODEL_SETTING_LABEL[setting]}`,
     placeHolder:
       (selected ? `Current: ${selected}` : 'Choose a model') +
       (fromCli ? '' : " (built-in list; the Claude CLI's own list loads when VS Code starts)"),
@@ -189,7 +189,7 @@ export async function selectModel(setting: ModelSetting = 'model'): Promise<void
   // An empty model or batch model means the default, so remove the value. An
   // empty fallback is written as '' so it also overrides a less specific level.
   const where = await update(setting, setting === 'fallbackModel' ? chosen : chosen || undefined);
-  vscode.window.setStatusBarMessage(`Claude Commit: ${setting} set to ${chosen || 'none'} (${where})`, 4000);
+  vscode.window.setStatusBarMessage(`Claude Git Commit: ${setting} set to ${chosen || 'none'} (${where})`, 4000);
 }
 
 async function selectEffort(): Promise<void> {
@@ -200,7 +200,7 @@ async function selectEffort(): Promise<void> {
       description: e === 'low' ? 'fastest' : e === 'max' ? 'slowest, most thorough' : undefined,
       value: e,
     })),
-    { title: 'Claude Commit: effort for the final message', placeHolder: `Current: ${current || 'CLI default'}` },
+    { title: 'Claude Git Commit: effort for the final message', placeHolder: `Current: ${current || 'CLI default'}` },
   );
   if (pick && pick.value !== current) {
     await update('effort', pick.value);
@@ -216,7 +216,7 @@ async function selectContextWindow(): Promise<void> {
   ];
   const pick = await vscode.window.showQuickPick(
     options.map((o) => ({ ...o, label: o.value === current ? `$(check) ${o.label}` : o.label })),
-    { title: 'Claude Commit: context window', placeHolder: 'Sets how much diff goes into a single request' },
+    { title: 'Claude Git Commit: context window', placeHolder: 'Sets how much diff goes into a single request' },
   );
   if (pick && pick.value !== current) {
     await update('contextWindow', pick.value);
@@ -245,11 +245,11 @@ export async function configure(): Promise<void> {
       },
     },
   ];
-  const pick = await vscode.window.showQuickPick(items, { title: 'Claude Commit Message', placeHolder: 'Change a setting' });
+  const pick = await vscode.window.showQuickPick(items, { title: 'Claude Git Commit Message', placeHolder: 'Change a setting' });
   await pick?.run();
 }
 
-let extensionId = 'local.claude-commit-message';
+let extensionId = 'local.claude-git-commit-message';
 let hasRepository = () => false;
 
 /** Show the status bar item only while a git repository is open. */
@@ -267,7 +267,7 @@ export function createStatusBar(context: vscode.ExtensionContext): void {
   extensionId = context.extension.id;
   store = context.globalState;
   const item = vscode.window.createStatusBarItem(`${SECTION}.status`, vscode.StatusBarAlignment.Right, 100);
-  item.name = 'Claude Commit Message';
+  item.name = 'Claude Git Commit Message';
   item.command = `${SECTION}.configure`;
   const refresh = () => {
     const c = config();
@@ -282,7 +282,7 @@ export function createStatusBar(context: vscode.ExtensionContext): void {
     item.text = `$(sparkle) ${model}${effort ? ` · ${effort}` : ''}`;
     const tip = new vscode.MarkdownString(
       [
-        '**Claude Commit Message**',
+        '**Claude Git Commit Message**',
         '',
         `Model: \`${model}\``,
         `Batch model: \`${modelSetting(c, 'batchModel')}\``,
