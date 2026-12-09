@@ -12,8 +12,8 @@ Claude writes your commit message with one click in the Source Control view.
 
 ## Install
 
-- **VS Code:** [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=jeffzmartin.claude-commit-message), or search for *Claude Commit Message* in the Extensions view.
-- **Cursor, Windsurf, VSCodium and other VS Code-based editors:** [Open VSX](https://open-vsx.org/extension/jeffzmartin/claude-commit-message).
+- **VS Code:** [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=Ameva.claude-commit-message), or search for *Claude Commit Message* in the Extensions view.
+- **Cursor, Windsurf, VSCodium and other VS Code-based editors:** [Open VSX](https://open-vsx.org/extension/Ameva/claude-commit-message).
 
 You also need a Claude sign-in that the extension can use (see [Requirements](#requirements)).
 
@@ -173,11 +173,11 @@ Versions are `yyyy.m.build`: the year, the month, and a build number that starts
 
 ### Publishing
 
-The extension is published as `jeffzmartin.claude-commit-message` to the VS Code Marketplace and to Open VSX, which Cursor, Windsurf and VSCodium install from.
+The extension is published as `Ameva.claude-commit-message` to the VS Code Marketplace and to Open VSX, which Cursor, Windsurf and VSCodium install from.
 
 1. One time only, set up both registries:
-   - **Marketplace:** sign in with a Microsoft account and create the `jeffzmartin` publisher at [marketplace.visualstudio.com/manage](https://marketplace.visualstudio.com/manage). Then, in [Azure DevOps](https://dev.azure.com) (create an organization if you have none), open *User settings → Personal access tokens* and create a token with *Organization* set to *All accessible organizations* and the *Marketplace (Manage)* scope.
-   - **Open VSX:** create an [Eclipse Foundation account](https://accounts.eclipse.org/user/register) and add your GitHub username to it. Sign in to [open-vsx.org](https://open-vsx.org) with GitHub, sign the publisher agreement on your profile page, and create an access token under *Access Tokens*. Then run `npx ovsx create-namespace jeffzmartin -p <token>`.
+   - **Marketplace:** sign in with a Microsoft account and create the `Ameva` publisher at [marketplace.visualstudio.com/manage](https://marketplace.visualstudio.com/manage). Then, in [Azure DevOps](https://dev.azure.com) (create an organization if you have none), open *User settings → Personal access tokens* and create a token with *Organization* set to *All accessible organizations* and the *Marketplace (Manage)* scope.
+   - **Open VSX:** create an [Eclipse Foundation account](https://accounts.eclipse.org/user/register) and add your GitHub username to it. Sign in to [open-vsx.org](https://open-vsx.org) with GitHub, sign the publisher agreement on your profile page, and create an access token under *Access Tokens*. Then run `npx ovsx create-namespace Ameva -p <token>`.
 2. Run `npm run package` to build the `.vsix` for a new version.
 3. Run `VSCE_PAT=<marketplace token> OVSX_PAT=<open vsx token> npm run publish`. This publishes the `.vsix` you just built to both registries. Use `npm run publish:marketplace` or `npm run publish:openvsx` to publish to only one.
 

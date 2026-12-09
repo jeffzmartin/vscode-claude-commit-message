@@ -5,7 +5,7 @@
 //   node scripts/publish.mjs openvsx      Open VSX only (Cursor, Windsurf, VSCodium)
 //
 // Tokens come from the environment: VSCE_PAT for the Marketplace (or a prior
-// `npx vsce login jeffzmartin`) and OVSX_PAT for Open VSX.
+// `npx vsce login Ameva`) and OVSX_PAT for Open VSX.
 
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
